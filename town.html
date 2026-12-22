@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>潮汐镇 · 3D 社区</title>
+<link rel="stylesheet" href="town.css">
+</head>
+<body>
+<canvas id="backdrop" aria-hidden="true"></canvas>
+<canvas id="view" aria-label="小镇街景，点地面行走"></canvas>
+<div id="tags"><button hidden></button><button hidden></button><button hidden></button></div>
+<header>
+<div class="brand glass"><b data-icon="wave"></b><div><strong>潮汐镇</strong><small id="district">灯塔大道</small></div></div>
+<button class="glass" id="clock" title="切换时间流速" aria-label="时间流速"><i data-icon="sun"></i><b id="time">08:55</b><span id="rate">1×</span></button>
+<div class="tools"><button id="cam" class="glass" data-icon="cam" title="切换俯视或自由镜头"></button><button id="settings" class="glass" data-icon="gear" title="存档与设置"></button><button id="exit" class="glass" data-icon="close" title="返回酒馆"></button></div>
+</header>
+<button class="glass" id="goal"></button>
+<button id="radar" class="glass" aria-label="打开街区地图"><canvas width="248" height="248"></canvas></button>
+<div id="toast" role="status">正在铺设街道…</div>
+<button id="harbor" class="glass">海滨试驾</button>
+<button id="meet" hidden></button>
+<div id="pad" aria-label="移动摇杆"><div></div></div>
+<nav class="glass">
+<button id="walk" class="active"><i data-icon="walk"></i>漫游</button>
+<button id="people"><i data-icon="users"></i>居民</button>
+<button id="create"><i data-icon="plus"></i>造物</button>
+<button id="lore"><i data-icon="book"></i>世界书</button>
+<button id="map"><i data-icon="map"></i>街区</button>
+</nav>
+<div id="tips" class="glass"><b>WASD</b> 移动　拖动转向　<b>E</b> 互动</div>
+<aside hidden><div class="heading"><button id="back" data-icon="back" title="返回"></button><h2></h2><button id="shut" data-icon="close" title="收起"></button></div><main></main></aside>
+<input type="file" id="book-file" accept=".json,application/json" hidden>
+<input type="file" id="import" accept=".json,application/json" hidden>
+<script type="module" src="game.js"></script>
+</body></html>

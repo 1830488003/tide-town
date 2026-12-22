@@ -1,0 +1,6 @@
+#tide-launch {position:fixed;z-index:2000;width:42px;height:42px;padding:0;border:2px solid #fff9;border-radius:50%;background:#11665f;color:#fff4d7;box-shadow:0 3px 14px #14372d55;cursor:grab;touch-action:none;font-size:19px}
+#tide-launch[hidden]{display:none!important}
+#tide-launch i{pointer-events:none}
+#tide-frame{position:fixed;z-index:2147483646;inset:0;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none;max-height:none;background:#9bdfea;border:none;display:block;margin:0;padding:0;color-scheme:light}
+#tide-settings button{width:auto}
+#tide-wand{align-items:center;cursor:pointer}

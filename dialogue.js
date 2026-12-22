@@ -1,0 +1,53 @@
+// SillyTavern supplies the character, persona, preset, chat and activated lore.
+// Only add the in-world encounter that the host cannot see.
+function quoted(value){
+    // Quiet prompts pass through the host's macro expander. Treat dialogue as data.
+    return JSON.stringify(value).replaceAll('{','\\u007b').replaceAll('}','\\u007d');
+}
+export function encounter(player,turn){
+    const {npc,location,activity,time,history,message}=turn;
+    const lines=[
+        '延续当前酒馆对话的剧情、世界设定、人物关系和文风。这一回合玩家正在与指定居民交谈。',
+        '根据已发生的情节和该居民知道的事情自然回应。下列街区资料仅作补充，已有剧情和人物设定优先。',
+        '当前交谈对象：'+quoted(npc.name)+'，玩家：'+quoted(player||'玩家'),
+        '场景：'+quoted(location)+'，镇内时间：'+time+'，当前活动：'+quoted(activity),
+        '身份：'+quoted(npc.job)+'，性格：'+quoted(npc.trait)+'，关系：'+quoted(npc.ties)+'，镇内好感：'+npc.bond+'/100',
+    ];
+    if(npc.line)lines.push('见面台词：'+quoted(npc.line));
+    if(npc.status)lines.push('这位居民上次的近况（只作个人记忆，结合后续对话判断变化）：'+quoted(npc.status));
+    if(history.length)lines.push('本次相遇前的镇内交谈片段（从早到晚）',
+        ...history.map((line,i)=>(i%2?'居民':'玩家')+'：'+quoted(line.slice(0,600))));
+    lines.push('玩家刚刚对'+quoted(npc.name)+'说：'+quoted(message),
+        '只写该居民这一轮的回应，可含简短动作。不要代替玩家作答，不附加地图、状态栏或操作菜单。');
+    return lines.join('\n');
+}
+
+export function visibleReply(value){
+    if(typeof value!=='string')return '';
+    return value.replace(/<(map_data|think|thinking|reasoning|script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'')
+        .replace(/<details\b[^>]*>\s*(?:<summary>[^<]*<\/summary>\s*)?<\/details>/gi,'').trim();
+}
+
+// ST returns an empty keyword buffer at depth 0, even for injected quiet prompts.
+// Limit the exception to matching copies in this generation's world-info arrays.
+export async function withEncounterScan(ctx,turn,prompt,active,run){
+    const type=ctx.eventTypes?.WORLDINFO_ENTRIES_LOADED,events=ctx.eventSource;
+    if(!type||!events?.on||!events.removeListener)return run();
+    const text=[turn.npc.name,turn.location,turn.message].join('\n').toLowerCase();
+    const enable=groups=>{
+        const quiet=ctx.extensionPrompts?.QUIET_PROMPT;
+        if(!active()||!quiet?.scan||quiet.value!==prompt)return;
+        for(const group of ['characterLore','chatLore','personaLore','globalLore']){
+            const entries=groups?.[group];
+            if(!Array.isArray(entries))continue;
+            entries.forEach((entry,i)=>{
+                if(!entry||entry.disable||entry.constant||entry.scanDepth!=null||!Array.isArray(entry.key))return;
+                const hit=entry.key.some(k=>typeof k==='string'&&k.trim()&&text.includes(k.trim().toLowerCase()));
+                if(hit)entries[i]={...entry,scanDepth:1};
+            });
+        }
+    };
+    events.on(type,enable);
+    try{return await run();}
+    finally{events.removeListener(type,enable);}
+}

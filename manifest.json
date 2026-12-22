@@ -1,0 +1,11 @@
+{
+    "display_name": "潮汐镇 · 3D 社区",
+    "loading_order": 1050,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Codex & DeepSeek",
+    "version": "0.6.0",
+    "description": "漫游海滨街区，认识居民，在浏览器里改造小镇。"
+}
