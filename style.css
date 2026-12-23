@@ -1,4 +1,18 @@
-#tide-launch {position:fixed;z-index:2000;width:42px;height:42px;padding:0;border:2px solid #fff9;border-radius:50%;background:#11665f;color:#fff4d7;box-shadow:0 3px 14px #14372d55;cursor:grab;touch-action:none;font-size:19px}
+#tide-launch {
+    --tide-left: env(safe-area-inset-left, 0px);
+    --tide-right: env(safe-area-inset-right, 0px);
+    --tide-top: env(safe-area-inset-top, 0px);
+    --tide-bottom: env(safe-area-inset-bottom, 0px);
+    position:fixed; z-index:10000; inset:auto; box-sizing:border-box; margin:0;
+    width:42px; height:42px; padding:0; display:grid; place-items:center;
+    border:2px solid #fff9; border-radius:50%; background:#11665f; color:#fff4d7;
+    box-shadow:0 3px 14px #14372d55; cursor:grab; touch-action:none; font-size:19px;
+    user-select:none; -webkit-user-select:none; transform:none; transition:none;
+}
+@media (pointer:coarse), (max-width:1000px) {
+    #tide-launch {width:48px; height:48px; font-size:21px}
+    #tide-settings button {min-height:44px; max-width:100%; white-space:normal}
+}
 #tide-launch[hidden]{display:none!important}
 #tide-launch i{pointer-events:none}
 #tide-frame{position:fixed;z-index:2147483646;inset:0;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none;max-height:none;background:#9bdfea;border:none;display:block;margin:0;padding:0;color-scheme:light}

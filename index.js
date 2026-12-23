@@ -45,36 +45,90 @@ const sceneURL = new URL('./town.html', import.meta.url);
 function install() {
     if (document.getElementById('tide-launch')) return;
     const store = getCtx()?.accountStorage ?? localStorage;
-    let ui = {};
-    try { ui = JSON.parse(store.getItem('tide.launch') || '{}'); } catch {}
-    const save = () => store.setItem('tide.launch', JSON.stringify(ui));
+    // Keep phone preferences separate from the old desktop pixel coordinates.
+    const mobile = matchMedia('(pointer: coarse), (max-width: 1000px)');
+    const storageKey = () => mobile.matches ? 'tide.launch.mobile' : 'tide.launch';
+    function readUI(){
+        try {
+            const value = JSON.parse(store.getItem(storageKey()));
+            if(value && typeof value==='object' && !Array.isArray(value))return value;
+        } catch {}
+        return {};
+    }
+    let ui=readUI();
+    function save(){
+        try { store.setItem(storageKey(), JSON.stringify(ui)); }
+        catch { console.warn('潮汐镇浮钮位置未能保存'); }
+    }
     const launch = document.createElement('button');
     launch.id = 'tide-launch';
+    launch.type = 'button';
     launch.title = '潮汐镇 · 点击进入，拖动移位';
     launch.setAttribute('aria-label','打开潮汐镇');
     launch.innerHTML = '<i class="fa-solid fa-water"></i>';
     document.body.append(launch);
+    const viewport=window.visualViewport;
+    const clamp01=n=>Math.min(1,Math.max(0,n));
+    function bounds(){
+        const w=Math.min(document.documentElement.clientWidth, viewport?.width || innerWidth);
+        const h=Math.min(document.documentElement.clientHeight, viewport?.height || innerHeight);
+        const style=getComputedStyle(launch);
+        const safe=edge=>parseFloat(style.getPropertyValue('--tide-'+edge))||0;
+        const x=safe('left')+12, y=safe('top')+(h>310?64:8);
+        const width=Math.max(0,w-x-12-safe('right')-launch.offsetWidth);
+        const height=Math.max(0,h-y-(h>310?78:8)-safe('bottom')-launch.offsetHeight);
+        return {x:x+(viewport?.offsetLeft||0),y:y+(viewport?.offsetTop||0),width,height};
+    }
     function position(){
-        launch.style.left = Math.max(2,Math.min(innerWidth-46,ui.x ?? innerWidth-54))+'px';
-        launch.style.top = Math.max(2,Math.min(innerHeight-46,ui.y ?? innerHeight*.38))+'px';
-        launch.hidden = !!ui.hide;
+        launch.hidden=ui.hide===true;
+        if(launch.hidden)return;
+        const b=bounds();
+        const fraction=(ratio,old,start,length,fallback)=>clamp01(Number.isFinite(ratio)?ratio:
+            Number.isFinite(old)&&length>0?(old-start)/length:fallback);
+        launch.style.left=Math.round(b.x+b.width*fraction(ui.rx,ui.x,b.x,b.width,1))+'px';
+        launch.style.top=Math.round(b.y+b.height*fraction(ui.ry,ui.y,b.y,b.height,.36))+'px';
+    }
+    let pending=false,drag=null,moved=false;
+    function schedule(){
+        if(pending)return;
+        pending=true;
+        requestAnimationFrame(()=>{pending=false;position()});
     }
     position();
-    window.addEventListener('resize',position);
-    let drag, moved = false;
-    launch.onpointerdown = e => {
-        moved = false;
-        drag = [e.clientX,e.clientY,launch.offsetLeft,launch.offsetTop];
+    window.addEventListener('resize',schedule);
+    window.addEventListener('pageshow',schedule);
+    viewport?.addEventListener('resize',schedule);
+    viewport?.addEventListener('scroll',schedule);
+    if(window.ResizeObserver)new ResizeObserver(schedule).observe(launch);
+    launch.onpointerdown=e=>{
+        if(!e.isPrimary || e.button!==0)return;
+        moved=false;
+        const r=launch.getBoundingClientRect();
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};
         launch.setPointerCapture(e.pointerId);
     };
-    launch.onpointermove = e => {
-        if(!drag) return;
-        const dx=e.clientX-drag[0], dy=e.clientY-drag[1];
-        if(!moved && Math.hypot(dx,dy)<6) return;
-        moved=true; ui.x=drag[2]+dx; ui.y=drag[3]+dy; position();
+    launch.onpointermove=e=>{
+        if(!drag || drag.id!==e.pointerId)return;
+        const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+        if(!moved && Math.hypot(dx,dy)<(e.pointerType==='touch'?10:6))return;
+        moved=true;
+        const b=bounds();
+        if(b.width)ui.rx=clamp01((drag.left+dx-b.x)/b.width);
+        if(b.height)ui.ry=clamp01((drag.top+dy-b.y)/b.height);
+        position();
     };
-    launch.onlostpointercapture=()=>{drag=null;if(moved)save();};
-    launch.onclick=e=>{if(!moved || !e.detail) openTown();};
+    // Mobile browsers can suppress click immediately after a drag.
+    launch.onpointerup=e=>{
+        if(drag?.id!==e.pointerId || e.pointerType!=='touch')return;
+        if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=10)moved=true;
+        if(!moved)openTown();
+    };
+    launch.onlostpointercapture=e=>{
+        if(drag?.id!==e.pointerId)return;
+        drag=null;
+        if(moved)save();
+    };
+    launch.onclick=e=>{if(!moved || !e.detail)openTown()};
     const menu=document.createElement('div');
     menu.id='tide-wand'; menu.className='list-group-item flex-container flexGap5';
     menu.innerHTML='<i class="fa-solid fa-water"></i><span>潮汐镇 · 3D 社区</span>';
@@ -82,10 +136,16 @@ function install() {
     document.getElementById('extensionsMenu')?.append(menu);
     const settings=document.createElement('div');
     settings.id='tide-settings';
-    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
+    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
     settings.querySelector('button').onclick=openTown;
     const toggle=settings.querySelector('input');
-    toggle.checked=!ui.hide;
+    toggle.checked=!launch.hidden;
+    settings.querySelector('#tide-reset').onclick=()=>{
+        ui={};toggle.checked=true;position();save();
+    };
+    mobile.addEventListener('change',()=>{
+        drag=null;moved=false;ui=readUI();position();toggle.checked=!launch.hidden;
+    });
     toggle.onchange=()=>{ui.hide=!toggle.checked;position();save();};
     (document.getElementById('extensions_settings2')||document.getElementById('extensions_settings'))?.append(settings);
     // Direct play link for browser testing. A normal tavern tab stays untouched.
