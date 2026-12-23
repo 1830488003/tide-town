@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {createTown,validate} from '../world.js';
+import {setup} from '../market.js';
+import {analyze} from '../lore.js';
+import {identify,capture,mergeMemory,archive,recover,token,signature} from '../memory.js';
+import {write} from '../book-bridge.js';
+const t=createTown();setup(t);identify(t);
+const data={entries:{0:{uid:0,comment:'原书',content:'保留',disable:true}}};
+const by=id=>Object.values(data.entries).find(e=>e.tideTown?.id===id);
+const make=()=>{let uid=Object.keys(data.entries).length;return data.entries[uid]={uid};};
+let rev;
+function save(){const next=token();mergeMemory(data,t,make,rev,next);rev=next;}
+save();
+assert.equal(Object.values(data.entries).filter(e=>e.tideTown?.id.startsWith('lot/')).length,0);
+assert.equal(by('now').constant,true);assert.equal(by('save').disable,true);
+const n=Object.keys(data.entries).length;
+const p=t.people[0],id='npc/'+p.townId,uid=by(id).uid;
+const idle=signature(t);t.time++;assert.equal(signature(t),idle);
+for(let i=0;i<15;i++){
+    const u='问'+i,v='答'+i+'{{user}}';
+    p.log=[...p.log,u,v].slice(-8);
+    capture(t,p,u,v);save();save();t.unsent=[];
+}
+assert.equal(Object.keys(data.entries).length,n);assert.equal(by(id).tideTown.history.length,15);
+assert.ok(!by(id).content.includes('问0'));assert.ok(!by(id).content.includes('{{'));
+p.name='青莲';save();assert.deepEqual(by(id).key,['青莲']);assert.equal(by(id).uid,uid);
+by(id).disable=true;by(id).key=['手动'];p.name='新名';save();assert.equal(by(id).disable,true);assert.deepEqual(by(id).key,['手动']);
+const twin=structuredClone(p);t.people.push(twin);identify(t);assert.notEqual(twin.townId,p.townId);
+t.shops[6].name='星光院';t.shops[6].floors=4;t.props.push({kind:4,x:0,z:0,color:1});
+t.relics=[['雷印',12]];t.player.bag[10000]=1;
+save();assert.match(by('lot/6').content,/星光院/);assert.ok(by('prop/4'));assert.match(by('item/10000').content,/玩家/);
+assert.equal(by('npc/'+twin.townId).disable,false);
+const restored=recover(JSON.parse(JSON.stringify(data)));
+const copy=structuredClone(t);delete copy.unsent;assert.deepEqual(restored,validate(copy));
+assert.equal(analyze('书',data).total,1);assert.deepEqual(data.entries[0],{uid:0,comment:'原书',content:'保留',disable:true});
+t.people.pop();t.props.pop();save();assert.ok(by('npc/'+twin.townId).disable);assert.ok(by('prop/4').disable);
+assert.throws(()=>mergeMemory(data,t,make,'old','bad'),/其他进度/);
+assert.equal(archive(data).revision,rev);
+let db=structuredClone(data),fail=true,posts=0;
+globalThis.fetch=async (url,opts)=>{
+    if(url.endsWith('get'))return Response.json(db);
+    posts++;if(fail)return new Response('',{status:503});
+    db=JSON.parse(opts.body).data;return Response.json({ok:true});
+};
+const c={getRequestHeaders:()=>({})},wi={worldInfoCache:new Map(),world_names:['书']};
+const cfg={name:'书',revision:rev,pending:token()};
+const sync=()=>write(c,wi,()=>true,cfg,t);
+await assert.rejects(sync(),/503/);assert.equal(archive(db).revision,rev);assert.equal(wi.worldInfoCache.size,0);
+fail=false;await sync();assert.equal(archive(db).revision,cfg.pending);
+assert.ok((await sync()).repeat);assert.equal(posts,2);
+await assert.rejects(write(c,wi,()=>false,cfg,t),/切换/);
+console.log('PASS stable IDs, 15 turns, manual lights, original, props, buildings, inventory, restore, conflict, 503 and retry');

@@ -242,3 +242,43 @@ nav .active{color:#183037;background:#ffcf74;border-radius:12px}
 .track-rule summary{line-height:1.65}
 .track-rule button{width:100%}
 .story-card{grid-template-columns:minmax(0,1fr)}
+
+.packing aside{width:420px;background:linear-gradient(160deg,#183d45,#0b212e 78%);color:#fcf3da;border:1px solid #f3d69966;box-shadow:0 16px 45px #05263755}
+.packing .heading{border-color:#f4dfa42b;background:#fff1}
+.packing main{padding:14px;user-select:none}
+.pack{display:grid;gap:12px;min-width:0}
+.pack button,.packing .heading button{background:#ffffff10;color:#e5f4ed;min-width:0;padding:6px 9px;border-radius:10px}
+.pack button.picked,.pack button.gold{background:#f6cf81;color:#203538}
+.pack-owner,.pack-tabs,.pack-step,.pack-actions{display:flex;align-items:center;gap:6px}
+.pack-owner button,.pack-tabs button,.pack-actions button{flex:1;overflow-wrap:anywhere}
+.pack-tabs button{font-size:13px;padding:5px 0;min-height:38px}
+.purse{color:#f6ce84;margin-left:auto}
+.pack-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;max-height:clamp(205px,39dvh,400px);overflow:auto;padding:3px;scrollbar-width:thin}
+.pack .slot{position:relative;min-height:0;border-radius:11px;display:flex;flex-direction:column;gap:0;padding:0 3px 4px;aspect-ratio:1;background:linear-gradient(150deg,#456578,#243d50);border:1px solid #a5ccdb55;box-shadow:inset 0 -18px 12px -7px #12283488}
+.pack .slot[data-type=专属]{background:linear-gradient(145deg,#8365a2,#413c68)}
+.pack .slot[data-type=穿戴]{background:linear-gradient(145deg,#937548,#584634)}
+.pack .slot[data-type=消耗]{background:linear-gradient(145deg,#367c75,#245257)}
+.pack .slot[aria-pressed=true]{outline:2px solid #ffdf8c;outline-offset:0;box-shadow:inset 0 0 20px #ffd87944}
+.pack .empty{background:#06162166;border-color:#b4ded21c}
+.slot svg{height:70%;width:73%;filter:drop-shadow(0 3px 2px #0715286b);stroke:#3a312f;stroke-width:1.8}
+.slot span{width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#fff7e5;font-size:12px}
+.slot b,.slot i{position:absolute;top:2px;right:3px;background:#082334be;padding:0 4px;border-radius:6px;color:white;font-size:11px}
+.slot i{right:auto;left:2px;background:#e6c97b;color:#1c3541}
+.pack-info,.delivery{display:grid;gap:8px;background:#ffffff0c;border:1px solid #ffdf963b;border-radius:14px;padding:12px;overflow-wrap:anywhere}
+.pack-info h3,.delivery b{color:#ffda92}
+.pack-info small,.pack-info p{color:#b7d2d2}
+.pack-step b{min-width:62px;text-align:center}
+.pack-step button{min-width:42px}
+.delivery{display:flex;flex-wrap:wrap;align-items:center;flex:none;background:#193e46}
+.delivery b{width:100%}
+.delivery button{flex:1}
+.delivery button.gold,.portrait .delivery button.gold{background:#f6cf81;color:#213a40}
+@media(max-width:360px){.pack{gap:8px}.pack-grid{gap:5px}.slot span{font-size:11px}.pack .slot{padding-bottom:2px}}
+
+@media(max-width:740px) and (orientation:portrait){
+ .portrait aside:has(.delivery){height:min(600px,82dvh)}
+}
+.portrait .messages:has(.delivery){min-height:178px}
+.pack-grid{grid-auto-rows:max-content}
+
+.memory-state,.memory-log{white-space:pre-wrap;overflow-wrap:anywhere}.memory-state{border-left:3px solid #24a095;padding:.7em;background:#55b7ac19}

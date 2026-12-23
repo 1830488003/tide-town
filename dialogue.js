@@ -14,7 +14,7 @@ export function encounter(player,turn){
         '身份：'+quoted(npc.job)+'，性格：'+quoted(npc.trait)+'，关系：'+quoted(npc.ties)+'，镇内好感：'+npc.bond+'/100',
     ];
     if(turn.threads?.length)lines.push('此人知晓的镇内剧情，按状态区分目标和结果。正在进行的目标尚未达成，搁置不等于完成，不要重演已解决事件。'+quoted(turn.threads));
-    if(npc.inventory)lines.push('该居民的余额和部分物品（交易由游戏结算）'+quoted(npc.inventory));
+    if(npc.inventory)lines.push('当前物品和余额（以本次游戏账本为准，交易由游戏结算）'+quoted(npc.inventory));
     if(npc.appearance)lines.push('当前造型（以原设定为准）'+quoted(npc.appearance));
     if(npc.line)lines.push('见面台词：'+quoted(npc.line));
     if(npc.status)lines.push('这位居民上次的近况（只作个人记忆，结合后续对话判断变化）：'+quoted(npc.status));
@@ -22,6 +22,7 @@ export function encounter(player,turn){
         ...history.map((line,i)=>(i%2?'居民':'玩家')+'：'+quoted(line.slice(0,600))));
     lines.push('玩家刚刚对'+quoted(npc.name)+'说：'+quoted(message),
         '只写该居民这一轮的回应，可含简短动作。不要代替玩家作答，不附加地图、状态栏或操作菜单。');
+    if(npc.inventory?.随身物品?.length)lines.push('仅当该居民在本轮实际无偿给玩家一件随身物品时，正文明确写出完整物品名和交付动作，末尾另起一行附 <gift>{"name":"原物品名","qty":1}</gift>，数量为实际给出的正整数。每次限一种，不可超过库存。承诺、借用、买卖、假设、已交付的旧事和反向赠送都不附标记。玩家确认领取后才转移，勿重复赠送。');
     return lines.join('\n');
 }
 

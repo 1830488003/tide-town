@@ -1,3 +1,5 @@
+import {extractItems} from './possessions.js';
+import {distribute} from './exchange.js';
 import {identityHint,themeHint,themeLook,races,balance,themes} from './catalog.js';
 import {cuts,looks as outfits} from './appearance.js';
 // Read-only lore index. Never evaluate book content, triggers or AI output.
@@ -13,7 +15,7 @@ function field(body,keys){
 function entries(data){
     const src=data?.entries??data?.character_book?.entries??data?.data?.character_book?.entries;
     if(!src||typeof src!=='object'||Object.keys(src).length>12000)throw Error('没有可读取的 entries，或超过 12000 条');
-    return Object.entries(src).map(([k,e])=>({id:trim(String(e?.uid??e?.id??k),42),
+    return Object.entries(src).filter(([,e])=>e?.tideTown?.v!==1).map(([k,e])=>({id:trim(String(e?.uid??e?.id??k),42),
         title:trim(e?.comment||e?.name,90),body:typeof e?.content==='string'?e.content.trim():'',
         off:!!e?.disable||e?.enabled===false}));
 }
@@ -124,8 +126,10 @@ export function analyze(name,data){
         if(!n)n=body.match(/^#\s*人物[:：]\s*([^\s,，(（]+)/m)?.[1];
         if(!n&&f('world')&&f('manner|what_he_wants'))n=f('name');
         if(!n&&(/人物档案|角色详情|顾客 |人物详情|^NPC/i.test(title)||f('occupation|personality|职业|性格|gender|species|race|种族|性别')))n=f('name|名称');
+        if(!n&&f('signature_item|inventory|随身物品|背包|equipment|weapon')&&!f('item_name|物品名|物品名称|持有者|owner'))n=clean(f('name').replace(/["']/g,''));
         if(n&&good(n)){
             const p=person(n,id);p.detail=id;
+            if(/^(?:空|无|暂无|没有|none|\[\])(?:[。.]|$)/i.test(f('背包|随身物品|inventory|持有物品')))p.emptyBag=true;
             p.job=trim(f('职业|身份|occupation|position|职业身份'),24)||p.job;
             p.trait=trim(f('性格|性格特点|性格描述|personality|个性|性格特征'),120)||p.trait;
             p.hint=cues(p.job+' '+p.trait+' '+f('外貌|appearance|外貌描述'));
@@ -164,7 +168,8 @@ export function analyze(name,data){
     }
     const background=list.filter(e=>/世界观|背景|历史|地理|社会|风俗|设定|时代|世界简介|world.?building|setting|lore/i.test(e.title)
         &&!controls.test(e.title)&&!/<script|<style|\{\{|<map_data>/i.test(e.body)).slice(0,24).map(e=>trim(e.title+' · '+e.body,220));
-    return {background,name:trim(name,145),total:all.length,active:list.length,off:all.filter(e=>e.off).length,
+    const items=extractItems(list.filter(e=>!controls.test(e.title)),people);
+    return {items,background,name:trim(name,145),total:all.length,active:list.length,off:all.filter(e=>e.off).length,
         people:[...people.values()],places:[...places.values()],links,tasks,events,rooms,skipped,pending,roster};
 }
 
@@ -280,7 +285,7 @@ export function materialize(g){
     t.people=g.people.slice(0,60).map((p,i)=>({
         dna:{...identityHint(p.job),...p.dna},...(p.look!==undefined?{look:p.look}:{}),name:p.name,job:p.job||'居民',trait:p.trait||p.mood||'',line:'你好，我是'+p.name+'。',
         color:p.color<0?i%12:p.color,hair:p.hair<0?i%4:p.hair,ink:p.ink<0?9:p.ink,bond:0,log:[],
-        sites:p.sites.map(s=>slots.get(s)).filter(Boolean).slice(0,30),refs:p.refs.slice(0,12),ai:!!p.ai,
+        ...(p.emptyBag?{emptyBag:true}:{}),sites:p.sites.map(s=>slots.get(s)).filter(Boolean).slice(0,30),refs:p.refs.slice(0,12),ai:!!p.ai,
         ties:g.links.filter(l=>l.who.includes(p.name)).map(l=>l.type+' · '+l.who.filter(n=>n!==p.name).join('、')).slice(0,8),
     }));
     if(!t.people.length)t.people.push({name:'向导',job:'系统向导',trait:'',line:'欢迎来到这里。',color:1,ink:9,hair:0,bond:0,log:[],sites:[]});
@@ -297,7 +302,8 @@ export function materialize(g){
         }
     });
     t.props=[];
-    t.lore={name:g.name,background:g.background||[],pins:landmarks,count:g.people.length,sites:g.places.length,placed:slots.size,
+    t.lore={name:g.name,fillBags:g.fillBags!==false,background:g.background||[],pins:landmarks,count:g.people.length,sites:g.places.length,placed:slots.size,
         tasks:g.tasks.slice(0,300),events:g.events.slice(0,100),rooms:g.rooms.slice(0,100)};
+    distribute(t,g.items||[]);
     return validate(t);
 }

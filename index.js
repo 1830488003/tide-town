@@ -141,7 +141,7 @@ function install() {
     menu.onclick=openTown;
     const settings=document.createElement('div');
     settings.id='tide-settings';
-    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区 <small>v1.3.3</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
+    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区 <small>v1.5.0</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
     settings.querySelector('button').onclick=openTown;
     const toggle=settings.querySelector('input');
     toggle.checked=!launch.hidden;
@@ -181,9 +181,14 @@ function install() {
         const f=document.createElement('iframe');
         f.title='潮汐镇'; f.id='tide-frame'; f.src=sceneURL.href;
         const active=document.activeElement;
-        function close(){try{f.contentWindow?.tideSave?.();}finally{f.remove(); if(location.hash==='#tide-town')history.replaceState(history.state,'',location.pathname+location.search); active?.focus?.();}}
+        async function close(){try{await f.contentWindow?.tideSave?.();}finally{f.remove(); if(location.hash==='#tide-town')history.replaceState(history.state,'',location.pathname+location.search); active?.focus?.();}}
         // Direct same-origin bridge, scoped to this frame only.
-        f.tideBridge={store:storage(),close,books,loadBook,scope:()=>current().scope,
+        const memory=async()=> (await import('./book-bridge.js')).bookBridge(current);
+        f.tideBridge={store:storage(),close,books,loadBook,memory:{
+            read:async(...args)=>(await memory()).read(...args),
+            bind:async(...args)=>(await memory()).bind(...args),
+            sync:async(...args)=>(await memory()).sync(...args),
+        },scope:()=>current().scope,
         ask(systemPrompt,prompt,responseLength=380){
             return withModel(ctx=>ctx.generateRaw({systemPrompt,prompt,responseLength,trimNames:false}));
         },

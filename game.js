@@ -1,3 +1,7 @@
+import {archive,capture,identify,recover,signature,token} from './memory.js';
+import {artwork} from './item-art.js';
+import {ids,category,quote,recipient,distribute,gift,exchange} from './exchange.js';
+import {item,stock} from './market.js';
 import {roomName,roomTypes} from './rooms.js';
 import {parks,terrace,landmark} from './plazas.js';
 import {previews} from './previews.js';
@@ -17,6 +21,7 @@ import {readPulse,countTurn,batch,parseBatch} from './pulse.js';
 const $=s=>document.querySelector(s), on=(s,f)=>$(s).onclick=f;
 import {analyze,jobs,merge,assist,materialize,summary} from './lore.js';
 const paths={
+ bag:'M5 10a7 7 0 0 1 14 0v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM9 4V2h6v2M8 20v-7h8v7M10 9h4',
  book:'M12 6C8 3 5 4 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-3 0-6-1-10 2v14',
  wave:'M2 7q3-4 6 0t6 0t8 0M2 12q3-4 6 0t6 0t8 0M2 17q3-4 6 0t6 0t8 0',
  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
@@ -56,10 +61,168 @@ function notify(s,ms=2700){
     clearTimeout(toastTimer);$('#toast').textContent=s;$('#toast').hidden=false;
     if(ms)toastTimer=setTimeout(()=>$('#toast').hidden=true,ms);
 }
+let lastSync='',syncError='',syncing=null,dirty=false,delay;
+const memoryKey=()=> 'tide.memory.'+key;
+function config(){
+    if(!bridge?.memory)return;
+    const c=JSON.parse(store.getItem(memoryKey())||'null');
+    if(c?.series&&c.series===app.t.townId)return c;
+}
+function status(){
+    const c=config();
+    const text=!c?'未开启，当前只保存在小镇存档里':c.name+' · '+(syncError||(!c.enabled?'已暂停':syncing?'正在保存…':dirty?'待写入':c.updated?'已保存 '+new Date(c.updated).toLocaleString():'等待首次保存'));
+    const n=$('#memory-state');if(n)n.textContent=text;
+    return text;
+}
+function schedule(){
+    const c=config();
+    if(!c?.enabled||sceneScope!==scopeId()||syncError)return;
+    const sig=signature(app.t);
+    if(sig===lastSync&&!dirty)return;
+    if(!c.retry)store.setItem(memoryKey(),JSON.stringify({...c,retry:true}));
+    dirty=true;
+    clearTimeout(delay);
+    delay=setTimeout(()=>flush(),500);
+    status();
+}
+async function flush(force=false){
+    clearTimeout(delay);
+    if(syncing){await syncing;if(syncError&&!force)return false;}
+    const c=config();
+    if(!c?.enabled||badSave||sceneScope!==scopeId()||(!force&&!dirty))return !dirty;
+    const id=key,record=structuredClone(app.t),pending=new Set(record.unsent?.map(x=>x.id));
+    dirty=false;syncError='';
+    syncing=(async()=>{
+        try{
+            await bridge.memory.sync(store,memoryKey(),sceneScope,record);
+            if(id===key&&record.townId===app.t.townId){
+                if(pending.size){
+                    const remove=t=>{if(t.unsent)t.unsent=t.unsent.filter(x=>!pending.has(x.id));};
+                    remove(app.t);remove(record);
+                    store.setItem(key,JSON.stringify(app.t));
+                }
+                lastSync=signature(record);
+                dirty=signature(app.t)!==lastSync;
+                const current=config();
+                if(!dirty&&current?.retry)store.setItem(memoryKey(),JSON.stringify({...current,retry:false}));
+            }
+            return true;
+        }catch(e){
+            syncError=e.message||'世界书写入失败';dirty=true;
+            notify('世界书未同步 · '+syncError,6500);
+            return false;
+        }
+    })();
+    status();
+    const ok=await syncing;syncing=null;status();
+    if(ok&&dirty)schedule();
+    return ok;
+}
+function initMemory(){
+    clearTimeout(delay);syncError='';dirty=false;lastSync='';
+    if(!config()?.enabled)return;
+    const c=config();
+    lastSync=signature(app.t);
+    if(c.pending||c.retry||app.t.unsent?.length||!c.updated){dirty=true;schedule();}
+}
+async function memoryPanel(selected){
+    const d=open('世界书回写',library),scope=sceneScope;
+    const active=()=>d===dialog&&scope===scopeId();
+    const c=config();
+    el('p',status(),'memory-state').id='memory-state';
+    el('small','🔵 当前场景常驻　🟢 人物、物品、建筑按名称触发　关闭的存档只供恢复。每人一条，正文仅放近期对话，完整记录在条目附加数据里。');
+    if(c){
+        button(c.enabled?'立即同步 / 重试':'继续回写',async()=>{
+            if(!active()||syncing)return;
+            store.setItem(memoryKey(),JSON.stringify({...config(),enabled:true}));
+            if(save()){await flush(true);if(active())memoryPanel();}
+        },'primary');
+        if(c.enabled)button('暂停回写',async()=>{
+            if(!active()||syncing)return notify('请等待本次保存结束');
+            if(dirty&&!confirm('还有未同步的改动。暂停后会留在小镇存档中，继续回写时再提交。确定暂停？'))return;
+            store.setItem(memoryKey(),JSON.stringify({...config(),enabled:false}));
+            initMemory();memoryPanel();
+        });
+        if(c.updated)button('查看完整对话',async()=>{
+            try{
+                const data=await bridge.memory.read(c.name,scope);
+                if(!active())return;
+                open('世界书对话记录',memoryPanel);
+                let n=0;
+                for(const e of Object.values(data.entries)){
+                    const m=e.tideTown;
+                    if(m?.series!==c.series||!m.history?.length)continue;
+                    n++;
+                    const box=el('details','','book-info');
+                    el('summary',e.comment+' · '+m.history.length+' 轮','',box);
+                    box.ontoggle=()=>{
+                        box.querySelectorAll('p').forEach(x=>x.remove());
+                        if(box.open)for(const x of m.history)el('p','玩家　'+x.u+'\n居民　'+x.v,'memory-log',box);
+                    };
+                }
+                if(!n)el('p','还没有保存的对话。');
+            }catch(e){notify(e.message);}
+        });
+    }
+    try{
+        const list=(await bridge.books()).result.filter(b=>!b.embedded);
+        if(!active())return;
+        if(c?.updated){
+            const bound=list.find(x=>x.name===c.name);
+            el('small',bound&&bound.kind!=='书库'?'酒馆来源 · '+bound.kind:'当前仅保存。绑定后酒馆才会按灯色读取。');
+            if(bound?.kind==='书库'&&!list.some(x=>x.kind==='本次聊天'))button('绑定到当前聊天',async()=>{
+                try{
+                    if(!active()||!confirm('将在本次酒馆聊天启用「'+c.name+'」，触发的内容会随对话发给模型。继续？'))return;
+                    await bridge.memory.bind(c.name,scope);if(active())memoryPanel();
+                }catch(e){notify(e.message);}
+            });
+        }
+        el('h3',c?'更换目标或恢复':'选择记忆书');
+        const pick=choice('目标世界书',['新建独立记忆书（推荐）',...list.map(x=>'['+x.kind+'] '+x.name)],list.findIndex(x=>x.name===(typeof selected==='string'?selected:c?.name))+1);
+        el('small','首次写入会保存当前人物、已有对话、物品、建筑与场景进度。原有非小镇条目保留。共用书可能影响其他聊天，建议每个场景单独建书。');
+        const saveBook=button('开启自动回写',async()=>{
+            if(!active()||syncing||badSave)return notify('请先检查存档或等待同步结束');
+            const target=list[+pick.value-1],name=target?.name||'潮汐镇记忆-'+token().slice(0,16);
+            if(!confirm('将当前小镇和对话持续保存到「'+name+'」。分享世界书会包含私人对话，确定开启？'))return;
+            saveBook.disabled=true;
+            try{
+                if(target&&archive(await bridge.memory.read(name,scope)))throw Error('这本书已有小镇进度，请使用恢复或继续回写');
+                if(!active()||syncing)return;
+                identify(app.t);
+                if(!save())return;
+                store.setItem(memoryKey(),JSON.stringify({name,create:!target,series:app.t.townId,enabled:true}));
+                await flush(true);if(active())memoryPanel();
+            }catch(e){notify(e.message);}
+            finally{saveBook.disabled=false;}
+        },'gold');
+        const restore=button('从这本书恢复小镇',async()=>{
+            if(!active()||syncing||busy||advancing||dirty)return notify('请先完成操作，同步或暂停世界书回写');
+            const name=list[+pick.value-1]?.name;
+            if(!name)return;
+            try{
+                const data=await bridge.memory.read(name,scope),t=recover(data);
+                if(!active()||syncing||!confirm('恢复「'+(t.lore?.name||'默认小镇')+'」的 '+t.people.length+' 位居民、建筑、物品和剧情？将替换本聊天同名存档并暂停回写。'))return;
+                const dest=t.lore?slot(t.lore.name):baseKey;
+                switchScene(dest,t,true);
+                store.setItem(memoryKey(),JSON.stringify({name,series:t.townId,enabled:false,revision:archive(data).revision,updated:Date.now()}));
+                initMemory();notify('已从世界书恢复。可在世界书回写中继续同步。');
+            }catch(e){notify(e.message);}
+        });
+        pick.onchange=()=>{
+            restore.hidden=!+pick.value;
+            saveBook.hidden=!!c&&list[+pick.value-1]?.name===c.name;
+        };pick.onchange();
+    }catch(e){notify(e.message);}
+}
+
 function save(){
     if(badSave)return false;
-    try{store.setItem(key,JSON.stringify(validate(app.t)));return true;}
-    catch{notify('保存失败，请导出世界卡备份');return false;}
+    try{
+        if(config()?.enabled)identify(app.t);
+        store.setItem(key,JSON.stringify(validate(app.t)));
+    }catch{notify('保存失败，请导出世界卡备份');return false;}
+    try{schedule();return true;}
+    catch{notify('回写设置异常，请检查世界书');return true;}
 }
 function edit(fn,reset=false){
     try{
@@ -73,7 +236,7 @@ function close(){
     if(app.studio){app.studio=null;document.body.classList.remove('styling');document.querySelector('.fitbar')?.remove();}
     if($('#toast').textContent.startsWith('拖动转向'))$('#toast').hidden=true;
     chatResize.disconnect();
-    dialog++;app.talking=-1;app.panel=false;aside.hidden=true;main.replaceChildren();document.body.classList.remove('open','portrait');game?.stop();
+    dialog++;app.talking=-1;app.panel=false;aside.hidden=true;main.replaceChildren();document.body.classList.remove('open','portrait','packing');game?.stop();
 }
 function open(title,back){
     close();$('#toast').hidden=true;app.panel=true;aside.hidden=false;document.body.classList.add('open');$('h2').textContent=title;
@@ -163,7 +326,7 @@ function pulseSettings(){
     const gap=input('每几轮推进一次（1–9999）',String(pulse.every));
     gap.id='pulse-gap';gap.type='number';gap.inputMode='numeric';gap.min='1';gap.max='9999';gap.step='1';
     const meter=el('small');meter.id='pulse-meter';meter.setAttribute('aria-live','polite');
-    el('small','全镇累计，每次成功收到居民回复算 1 轮。到点额外调用 1 次酒馆模型，发送全体居民简档、近况与最近交谈者的对话节选。挂机不会触发，漏项不补发。修改设置会清零进度。');
+    el('small','全镇累计，每次成功收到居民回复算 1 轮。到点额外调用 1 次酒馆模型，发送全体居民简档、近况、部分随身物品与最近交谈者的对话节选。挂机不会触发，漏项不补发。修改设置会清零进度。');
     function change(){
         const every=gap.valueAsNumber,enabled=mode.value==='1';
         if(!Number.isInteger(every)||every<1||every>9999){
@@ -235,11 +398,21 @@ function talk(i){
     statusLine(i,log);
     el('div',p.line,'bubble',log);
     p.log.forEach((s,j)=>el('div',s,'bubble'+(j%2?'':' self'),log));
-    function reply(u,v){
+    delivery(app.t,p,i,log);
+    function reply(u,v,offer){
+        const before=structuredClone({story:app.t.story,market:app.t.market,people:app.t.people,shops:app.t.shops});
+        if(offer&&!p.offer)p.offer=offer;
         p.log=[...p.log,u.slice(0,350),v.slice(0,2400)].slice(-8);p.bond=Math.min(100,p.bond+4);
         const tracked=conversation(app.t,p,u,v);
         commerceTurn(app.t,i,game.crowd);
+        if(config()?.enabled)capture(app.t,p,u,v);
         const saved=save();
+        if(!saved){
+            if(config()?.enabled)app.t.unsent?.pop();
+            app.t.story=before.story;app.t.market=before.market;app.t.shops=before.shops;
+            app.t.people.forEach((a,j)=>{delete a.offer;delete a.errand;Object.assign(a,before.people[j]);});
+            return;
+        }
         const count=saved&&bridge&&pulse.enabled&&sceneScope===scopeId();
         const focus=count?countTurn(pulse,p.name):null;
         const stored=count&&persistPulse();
@@ -256,11 +429,12 @@ function talk(i){
         if(pulse.enabled||advancing){
             const meter=el('small');meter.id='pulse-meter';meter.setAttribute('aria-live','polite');
             refreshPulse();
-        }else el('small','酒馆上下文 · 两个按钮都会调用模型，回复仅保存在镇内。');
+        }else el('small','酒馆上下文 · 两个按钮都会调用模型。'+(config()?.enabled?'本场景已开启世界书回写。':'回复保存在镇内。'));
         const n=input('聊点什么','',350);n.placeholder='和'+p.name+'说句话';
         const send=button('发送',()=>speak(n.value.trim(),send),'primary');
         async function speak(message,trigger){
             if(!message)return;
+            if(p.offer)return notify('请先收下或婉拒对方的礼物');
             if(advancing)return notify('全镇近况生成中，可先输入，完成后再发送');
             if(!bridge.dialogue)return notify('请刷新酒馆以加载上下文接口');
             if(busy||running)return notify('上一条请求还在生成中');
@@ -270,14 +444,16 @@ function talk(i){
             try{
                 const now=activity(app.t,i),mins=Math.floor(app.t.time);
                 const text=await bridge.dialogue({
-                    npc:{name:p.name,inventory:app.t.market.enabled&&{余额:p.cash,随身物品:Object.keys(p.bag).filter(id=>p.bag[id]).slice(-8).map(id=>goods[id][0]+'×'+p.bag[id])},appearance:(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+looks[p.look],job:p.job,trait:p.trait,ties:p.ties||[],bond:p.bond,line:p.line,status:p.status},
+                    npc:{name:p.name,inventory:{余额:app.t.market.enabled?p.cash:undefined,随身物品:stock(app.t,p),玩家物品:stock(app.t,app.t.player),待领取:p.offer&&item(app.t,p.offer.id)[0],近期交接:app.t.story?.events.filter(e=>e.who===p.name&&/^(收到|赠送|婉拒|购入|售出)/.test(e.text)).slice(-3).map(e=>e.text)},appearance:(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+looks[p.look],job:p.job,trait:p.trait,ties:p.ties||[],bond:p.bond,line:p.line,status:p.status},
                     time:String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0'),
                     location:game.inside&&game.host===i?app.t.shops[app.t.indoor].name:now.loc,activity:game.inside&&game.host===i?'在'+roomName(app.t.shops[app.t.indoor],app.t.lore)+'交谈'+(app.t.drink?'，玩家拿着'+app.t.drink:''):now.what,threads:continuity(app.t,p.name),scan:app.scan,history:p.log.slice(-8),message,
                 },scope);
                 if(opened!==dialog||app.t.people[i]!==p||scope!==scopeId())return;
                 if(!text)return notify('没有收到有效回复，请检查酒馆连接或预设');
-                reply(message,text);
-                if(text.length>2400)notify('长回复已保留前 2400 字');
+                const parsed=gift(app.t,p,text);
+                if(!parsed.text)return notify('回复没有正文，未进行物品交接');
+                reply(message,parsed.text,parsed.offer);
+                if(text.length>2400)notify(config()?.enabled?'对话框显示前 2400 字，全文已加入回写队列':'长回复已保留前 2400 字');
             }catch(e){
                 if(opened===dialog)notify(['请先连接酒馆模型','酒馆正在生成，请稍候','请刷新酒馆以加载上下文接口','请先打开酒馆角色聊天','聊天已切换，请重新打开小镇'].includes(e.message)?e.message:'酒馆生成失败，请检查连接和上下文设置');
             }finally{
@@ -318,40 +494,112 @@ function select(k,i){
 function visit(i){
     close();game.enter(i);
 }
-function inventory(index=-1){
-    const t=app.t,o=index===-1?t.player:t.people[index],self=index===-1;
-    open(self?'旅行背包':o.name+' · 背包',self?null:()=>talk(index));
-    if(t.market.enabled)el('h3','余额 '+o.cash+' 枚');
-    if(self){
-        button('任务与剧情',journal,'gold');
-        if(t.market.enabled)button('社区消费记录',ledger);
+function inventory(index=-1,side='npc',filter='全部',selected){
+    const t=app.t,p=t.people[index],self=!p,mine=self||side==='player',o=mine?t.player:p;
+    const epoch=open(self?'旅行背包':p.name+' · 物品交接',self?null:()=>talk(index));
+    document.body.classList.add('packing');
+    const area=el('div','','pack');
+    const reopen=(group=filter,id=selected)=>inventory(index,side,group,id);
+    const owner=el('div','','pack-owner',area);
+    if(self)el('b',t.avatar?.name||'我的物品','',owner);
+    else for(const [key,label] of [['npc',p.name],['player','我的背包']]){
+        const b=button(label,()=>inventory(index,key),side===key?'picked':'',owner);
+        b.setAttribute('aria-pressed',side===key);
     }
-    const list=Object.keys(o.bag).map(Number).filter(j=>o.bag[j]);
-    if(!list.length)el('p','暂时没有随身物品。');
+    if(t.market.enabled)el('b','◈ '+o.cash,'purse',owner);
+    const all=ids(o),list=all.filter(id=>filter==='全部'||category(id)===filter);
+    const tabs=el('div','','pack-tabs',area);
+    for(const k of ['全部','消耗','穿戴','杂物','专属']){
+        const b=button(k,()=>inventory(index,side,k),k===filter?'picked':'',tabs);
+        b.setAttribute('aria-pressed',k===filter);
+    }
+    const grid=el('div','','pack-grid',area);
+    const info=el('div','','pack-info',area);
+    const cells=new Map();
+    function selectItem(id){
+        for(const [key,node] of cells)node.setAttribute('aria-pressed',key===id);
+        info.replaceChildren();
+        const [name,price]=item(t,id),worn=equipped(t,o,id),wear=wearable(id);
+        el('h3',name+' × '+o.bag[id],'',info);
+        el('small',[category(id),worn?'穿戴中':'',id>=10000?'世界书':'',t.market.enabled?(price?'参考价 '+price+' 枚':'未定价，仅可赠送'):''].filter(Boolean).join('  ·  '),'',info);
+        if(self){
+            if(!worn&&(wear||consumable(id)))button(wear?'穿戴 · '+name:'享用 · '+name,()=>{
+                if(dialog!==epoch||app.t!==t)return;
+                const old=structuredClone({bag:o.bag,avatar:t.avatar,drink:t.drink,story:t.story});
+                if(!use(t,o,id))return;
+                record(t,(wear?'换上':'使用')+name);signal(t,wear?'穿戴':'使用',id);
+                if(!save()){o.bag=old.bag;Object.assign(t,{avatar:old.avatar,drink:old.drink,story:old.story});return;}
+                if(wear)game.refreshOutfit(true);reopen(filter,id);notify(wear?'已换上'+name:'已享用'+name);
+            },'gold',info);
+            else el('small','在居民的「查看背包」中赠送或交易。','',info);
+            return;
+        }
+        const max=o.bag[id]-(worn?1:0);
+        if(!max){el('small','穿戴中的最后一件无法转移。','',info);return;}
+        if(!mine&&!(price&&t.market.enabled)){
+            el('small','可以和对方交谈索取。切换到「我的背包」可赠送物品。','',info);return;
+        }
+        let qty=1;
+        const controls=el('div','','pack-step',info),actions=el('div','','pack-actions',info);
+        button('−',()=>{qty=Math.max(1,qty-1);update();},'',controls);
+        const num=el('b','','',controls);
+        button('＋',()=>{qty=Math.min(max,qty+1);update();},'',controls);
+        button('全部',()=>{qty=max;update();},'',controls);
+        function update(){
+            num.textContent=qty+' / '+max;actions.replaceChildren();
+            for(const mode of mine?['give','sell']:['buy']){
+                const price=quote(t,id,mode);
+                if(mode!=='give'&&(!t.market.enabled||!price))continue;
+                const label=mode==='give'?'赠送 × '+qty:(mode==='buy'?'买入':'卖出')+' · '+price*qty+' 枚';
+                button(label,()=>{
+                    if(dialog!==epoch||app.t!==t||scopeId()!==sceneScope)return notify('场景已变化，请重新打开');
+                    const err=exchange(t,p,id,qty,mode,save);
+                    if(err)return notify(err);
+                    if(wear&&mode==='give')game.refreshOutfit();
+                    reopen(filter,id);notify(({buy:'买入',sell:'卖出',give:'已赠送'})[mode]+' '+name+' × '+qty);
+                },mode==='give'?'gold':'primary',actions);
+            }
+        }
+        update();
+    }
     for(const id of list){
-       const [name,price]=goods[id],wear=wearable(id),worn=equipped(t,o,id);
-       el('p',name+' × '+o.bag[id]+(worn?' · 穿戴中':'')+(t.market.enabled?'　参考价 '+price:''));
-       if(self&&!worn&&(wear||consumable(id)))button(wear?'穿戴 · '+name:'享用 · '+name,()=>{
-          if(use(t,o,id)){record(t,(wear?'换上':'使用')+name);signal(t,wear?'穿戴':'使用',id);save();if(wear)game.refreshOutfit(true);inventory();notify(wear?'已换上'+name:'已享用'+name);}
-       });
+        const name=item(t,id)[0],type=category(id);
+        const b=button('',()=>selectItem(id),'slot',grid);cells.set(id,b);
+        b.dataset.type=type;b.title=name;b.setAttribute('aria-label',name+' × '+o.bag[id]);
+        b.innerHTML=artwork(name,type);
+        el('span',name,'',b);el('b',String(o.bag[id]),'',b);
+        if(equipped(t,o,id))el('i','穿','',b);
     }
-    if(!self)button('赠送物品',()=>{
-       open('赠送给 '+o.name,()=>inventory(index));
-       let any=false;
-       for(const key of Object.keys(t.player.bag)){
-          const id=+key;
-          if(!t.player.bag[id]||equipped(t,t.player,id))continue;
-          any=true;
-          button('赠送 · '+goods[id][0],()=>{
-            if(!t.player.bag[id]||o.bag[id]>=999)return notify('背包空间不足');
-            t.player.bag[id]--;o.bag[id]=(o.bag[id]||0)+1;o.bond=Math.min(100,o.bond+2);
-            if(wearable(id)){use(t,o,id);game.refreshOutfit()}
-            record(t,'赠送'+goods[id][0],o.name);signal(t,'赠送',index);save();inventory(index);notify('好感 +2');
-          });
-       }
-       if(!any)el('p','没有可赠送的闲置物品。');
-    });
+    for(let j=list.length;j<Math.max(12,Math.ceil(list.length/4)*4);j++)el('div','','slot empty',grid);
+    if(list.length)selectItem(list.includes(selected)?selected:list[0]);
+    else el('p',all.length?'这个分类暂无物品。':'背包是空的。收到的礼物会放在这里。','',info);
+    const foot=el('div','','pack-actions',area);
+    if(self)button('任务与剧情',journal,'',foot);
+    else button('返回交谈',()=>talk(index),'',foot);
+    button(t.market.enabled?'社区消费记录':'交易设置',ledger,'',foot);
 }
+function delivery(t,p,i,log){
+    const offer=p.offer;
+    if(!offer)return;
+    const {id,qty}=offer;
+    const card=el('div','','delivery',log);
+    el('b',p.name+' 递来 '+item(t,id)[0]+' × '+qty,'',card);
+    function settle(accept){
+        if(app.t!==t||t.people[i]!==p||p.offer?.id!==id||p.offer.qty!==qty||sceneScope!==scopeId()||busy)return notify('交接状态已变化或正在生成');
+        if(accept){
+            const err=exchange(t,p,id,qty,'receive',save);
+            if(err)return notify(err);
+        }else{
+            const old=structuredClone(t.story);
+            delete p.offer;record(t,'婉拒 '+item(t,id)[0],p.name);
+            if(!save()){p.offer=offer;t.story=old;return;}
+        }
+        talk(i);notify(accept?'已放入背包 · '+item(t,id)[0]+' × '+qty:'已婉拒');
+    }
+    button('收下',()=>settle(true),'gold',card);
+    button('婉拒',()=>settle(false),'',card);
+}
+
 let includeTavern=false;
 function journal(){
     const d=open('任务与剧情'),t=app.t,s=book(t),scope=sceneScope;
@@ -627,7 +875,7 @@ function form(k,i=-1,seed={}){
         else d.kind=+kind.value;
         if(shop){
             if(+interior.value)d.interior=roomTypes[+interior.value-1].key;else delete d.interior;
-            d.service=+service.value;d.floors=+level.value+1;d.theme=+themeSelect.value;
+            d.townEdited=true;d.service=+service.value;d.floors=+level.value+1;d.theme=+themeSelect.value;
             if(+model.value<0)delete d.model;else d.model=+model.value;
         }
         if(fresh&&app.t[list].length>=(npc?60:500))return notify('已达到本版容量上限');
@@ -640,6 +888,7 @@ function form(k,i=-1,seed={}){
     },'primary');
     if(!npc&&!shop&&seat(d.kind)&&!fresh)button('坐在这里',()=>{close();game.sit(i);notify('已坐下，移动即可起身');});
     if(!fresh&&!shop)button(npc?'移出小镇':'移除道具',()=>{
+        if(npc&&app.t.unsent?.some(x=>x.who===item.townId))return notify('请先完成该居民的对话回写');
         if(npc&&app.t.people.length===1)return notify('至少保留一位居民');
         if(edit(t=>{t[list].splice(i,1);if(npc)unbindPerson(t,i);if(npc&&t.story)for(const c of t.story.cards)c.who=c.who.filter(n=>n!==item.name);},npc)){close();notify('已移除，可在设置中撤销');}
     });
@@ -866,7 +1115,10 @@ function settings(){
     const hour=choice('时间',['日出','上午','午后','夜晚'],app.t.time<450?0:app.t.time<720?1:app.t.time<1080?2:3);
     hour.onchange=()=>{app.t.time=[360,540,900,1230][+hour.value];save();};
     button('撤销上次编辑（'+undo.length+'）',()=>{
-        if(!undo.length)return;app.t=JSON.parse(undo.pop());game.build(true);close();save();notify('已回退到编辑前存档');
+        if(!undo.length)return;if(syncing||dirty)return notify('请先完成世界书同步');
+        const prev=JSON.parse(undo.pop());
+        if(prev.townId===app.t.townId)prev.unsent=app.t.unsent;
+        app.t=prev;game.build(true);close();save();notify('已回退到编辑前存档');
     }).disabled=!undo.length;
     button('导出小镇存档',()=>{
         const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(app.t)],{type:'application/json'}));a.download='潮汐镇-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -874,18 +1126,20 @@ function settings(){
     button('导入小镇存档',()=>$('#import').click());
     el('small','存档含镇内对话与居民资料。酒馆世界书请用上方的自动识别。');
     button('重新建镇',()=>{
+        if(syncing||dirty)return notify('请先完成世界书同步');
         if(!confirm('将恢复初始街区和居民。建议先导出世界卡，继续吗？'))return;
         undo.push(JSON.stringify(app.t));if(undo.length>15)undo.shift();app.t=createTown();badSave=false;loadPulse(true);game.build(true);save();close();notify('已重建小镇');
     });
     el('p','点地面走路，自由视角可拖动转向，走近按 E 互动，开车按空格刹车，街区可直达车辆和咖啡馆。左上时间可暂停或加速。');
-    el('small','潮汐镇  1.3.3   /   '+(bridge?'SillyTavern':'浏览器试玩'));
+    el('small','潮汐镇  1.5.0   /   '+(bridge?'SillyTavern':'浏览器试玩'));
 }
 $('#import').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{
         const data=await fileData(f);
         if(data?.entries||data?.character_book||data?.data?.character_book)return previewFile(f,data);
-        const t=validate(data);
+        if(syncing||dirty)return notify('请先完成世界书同步');
+        const t=validate(data);delete t.unsent;delete t.townId;
         if(!confirm('用这份存档替换当前场景？'))return;
         undo.push(JSON.stringify(app.t));if(undo.length>15)undo.shift();app.t=t;badSave=false;loadPulse(true);game.build(true);save();close();notify('已导入小镇');
     }catch{notify('请选择小镇存档或酒馆世界书 JSON（限 12 MB）');}
@@ -938,17 +1192,18 @@ const slot=name=>'tide.scene.'+JSON.stringify([scopeId(),name]);
 let draft=null,loading=0,running=false,selectedBook=null;
 function switchScene(next,t,reset=false){
     if(sceneScope!==scopeId())throw Error('聊天已切换，请重新打开小镇');
+    if(syncing||dirty&&config()?.enabled)throw Error('请先同步或暂停世界书回写');
     const checked=validate(t);
     if(!badSave)store.setItem(key,JSON.stringify(validate(app.t)));
     store.setItem(next,JSON.stringify(checked));
     store.setItem(pointer(),next===baseKey?'':next);
     key=next;includeTavern=false;sceneScope=scopeId();app.t=checked;badSave=false;near=-1;undo.length=0;
     loadPulse(reset);
-    game.build(true);close();notify('已进入 '+(checked.lore?.name||'默认小镇'));
+    game.build(true);initMemory();close();notify('已进入 '+(checked.lore?.name||'默认小镇'));
 }
 function resume(k){
     try{if(k===key){close();return;}const t=store.getItem(k);if(!t)throw Error();switchScene(k,JSON.parse(t));}
-    catch{notify('未能恢复存档，请检查存储空间或导出备份');}
+    catch(e){notify(e.message||'未能恢复存档，请检查存储空间或导出备份');}
 }
 async function fileData(f){
     if(f.size>12582912)throw Error('文件超过 12 MB');
@@ -975,6 +1230,7 @@ function detail(title,lines){
 }
 async function library(){
     const d=open('世界书转换');
+    if(bridge?.memory)button('世界书回写与恢复',memoryPanel,'gold');
     if(key!==baseKey){
         if(app.t.lore){
             el('h3',app.t.lore.name);
@@ -1009,6 +1265,7 @@ async function library(){
                 const g=selectedBook.g;
                 hint.textContent=g.total+' 条 · '+g.people.length+' 人 · '+g.places.length+' 处地点 · '+g.tasks.length+' 项任务';
                 const k=slot(g.name);
+                if(bridge.memory&&archive(data))button('从记忆书恢复',()=>memoryPanel(src.name),'gold',actions);
                 if(store.getItem(k))button('进入已保存的场景',()=>resume(k),'primary',actions);
                 button('查看转换结果',()=>{draft=selectedBook;preview();},'primary',actions);
                 button('重新读取',scan,'',actions);
@@ -1030,6 +1287,42 @@ async function preview(){
         const v=el('div','','',card);el('b',String(n),'',v);el('small',t,'',v);
     }
     const output=available?materialize(g):null;
+    if(output&&g.people.length){
+        const fill=choice('未写明物品的居民',['保留空背包','补一件日常物品'],g.fillBags===false?0:1);
+        fill.onchange=()=>{g.fillBags=fill.value==='1';};
+    }
+    if(output&&g.items?.length){
+        const block=el('details','','book-info');
+        const label=el('summary','','',block);
+        const count=()=>{label.textContent='物品归属 · '+g.items.filter(x=>recipient(output,x.owner)).length+' / '+g.items.length+' 条已匹配';};
+        count();
+        let start=0;
+        const page=el('div','','',block);
+        const show=()=>{
+            page.replaceChildren();
+            el('small','未分配的物品不会入包。可修改持有人，重复的同名物品只发一次。','',page);
+            for(const x of g.items.slice(start,start+12)){
+                const l=el('label',x.name+' × '+x.qty+'  ·  #'+x.ref,'',page);
+                const sel=el('select','','',l);
+                sel.add(new Option('不分配',''));sel.add(new Option('玩家','{{user}}'));
+                for(const p of output.people)sel.add(new Option(p.name,p.name));
+                sel.value=recipient(output,x.owner)?x.owner:'';
+                sel.onchange=()=>{x.owner=sel.value;count();};
+            }
+            if(start)button('上一页',()=>{start-=12;show();label.scrollIntoView();},'',page);
+            if(start+12<g.items.length)button('下一页',()=>{start+=12;show();label.scrollIntoView();},'',page);
+        };
+        block.ontoggle=()=>{if(block.open)show();};
+        if(app.t.lore?.name===g.name)button('只补入物品，保留游玩进度',()=>{
+            if(cur.scope!==scopeId()||cur.scope!==sceneScope||app.t.lore?.name!==g.name)return notify('场景已切换');
+            const next=structuredClone(app.t),n=distribute(next,g.items);
+            if(!n)return notify('没有可补入的新物品');
+            if(!confirm('将向同名角色补入 '+n+' 项物品，已有和曾经持有的物品保持原样。继续？'))return;
+            const previous=app.t;app.t=next;
+            if(!save()){app.t=previous;return;}
+            game.build();close();notify('已补入 '+n+' 项物品');
+        });
+    }
     if(g.background?.length)detail('可供剧情参考的背景摘录 · '+g.background.length,g.background);
     if(app.t.lore?.name===g.name&&(g.background?.length||g.tasks.length||g.events.length)){
         button('只更新剧情资料，保留游玩进度',()=>{
@@ -1094,7 +1387,7 @@ async function preview(){
         }
     }
 }
-window.tideSave=save;
+window.tideSave=()=>{save();return syncError?false:flush();};
 window.addEventListener('pagehide',save);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 try{
@@ -1115,8 +1408,7 @@ try{
 }catch{badSave=true;}
 loadPulse();
 try{
-    game=start($('#view'),app);cameraHint();
+    game=start($('#view'),app);cameraHint();initMemory();
     if(badSave)notify('存档读取失败，已暂停自动保存。请检查设置。',7000);
     else $('#toast').hidden=true;
 }catch(e){console.error(e);notify('3D 启动失败，请检查 Chrome 的 WebGL 2 与硬件加速。',0);}
-

@@ -14,10 +14,17 @@ export const wearable=id=>goods[id]?.[3];
 export const services=['按建筑用途','仅交谈','书籍文具','饮品','花艺','烘焙','影音','服装配饰','旅行用品','餐食','杂货','通用商品'];
 const staples=[[0,12],[1,8,9],[2,13],[3,9],[4,11],[5,10],[6,10],[7,3,13]];
 const integer=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
-function validInventory(o){
- return o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>String(+k)===k&&integer(+k,goods.length-1)&&integer(o[k],999));
+export function item(t,id){return goods[id]||t.relics?.[id-10000];}
+export function stock(t,o){
+ return Object.entries(o.bag||{}).filter(([,n])=>n).slice(0,32).map(([id,n])=>[item(t,id)[0],n]);
+}
+function validInventory(o,t){
+ return o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>String(+k)===k&&integer(+k,11500)&&!!item(t,+k)&&integer(o[k],999));
 }
 export function checkTrade(t){
+ if(t.relics!==undefined&&(!Array.isArray(t.relics)||t.relics.length>1500||!t.relics.every(a=>Array.isArray(a)&&a.length===2&&typeof a[0]==='string'&&a[0].trim()&&a[0].length<=24&&!/[<>{}\x00-\x1f]/.test(a[0])&&integer(a[1],999999))))throw Error('物品目录无效');
+ if(t.lore?.fillBags!==undefined&&typeof t.lore.fillBags!=='boolean')throw Error('背包选项错误');
+ for(const p of t.people)if(p.offer!==undefined&&(!p.offer||!integer(p.offer.id,11500)||!integer(p.offer.qty,999)||!p.offer.qty||!(p.bag?.[p.offer.id]>=p.offer.qty)))throw Error('赠礼无效');
  const m=t.market;
  if(m?.legacy!==undefined&&typeof m.legacy!=='boolean'||t.shops.some(h=>h.service!==undefined&&!integer(h.service,services.length-1)))throw Error('经营范围错误');
  if(m?.enabled!==undefined&&typeof m.enabled!=='boolean')throw Error('交易开关无效');
@@ -30,7 +37,7 @@ export function checkTrade(t){
         !Number.isFinite(e.left)||e.left<0||e.left>900)throw Error('购物行程错误');
  }
  if(m!==undefined&&(!m||!integer(m.round,1e8)||!integer(m.turn,9999)||!integer(m.gap,9999)||!Array.isArray(m.news)||m.news.length>12||!m.news.every(x=>typeof x==='string'&&x.length<=160)))throw Error('交易记录无效');
- for(const o of [t.player,...t.people,...t.shops])if((o.cash!==undefined&&!integer(o.cash,1e9))||(o.bag!==undefined&&!validInventory(o.bag)))throw Error('钱包或库存无效');
+ for(const o of [t.player,...t.people,...t.shops])if((o.cash!==undefined&&!integer(o.cash,1e9))||(o.bag!==undefined&&!validInventory(o.bag,t)))throw Error('钱包或库存无效');
 }
 export function serviceOf(t,i){
  const h=t.shops[i];
@@ -67,6 +74,24 @@ export function setup(t){
  t.market??={round:0,turn:0,gap:0,enabled:false,news:[]};
  t.market.legacy??=!!t.market.enabled;
  for(const o of [t.player,...t.people])o.bag??={};
+ // Seed only once. Empty bags after a transfer must stay empty.
+ for(const [i,p] of t.people.entries()){
+   if(p.packed)continue;
+   p.packed=true;
+   if(Object.keys(p.bag).length||p.emptyBag||t.lore?.fillBags===false)continue;
+   if(t.lore){
+     const simple=[0,2,5,7,13];
+     const id=/花|园丁/.test(p.job)?2:/厨|烘焙/.test(p.job)?7:/茶/.test(p.job)?5:simple[i%simple.length];
+     p.bag[id]=1;
+   }else{
+     const id=/灯塔|电台|唱片/.test(p.job)?4:/书|记者/.test(p.job)?0:/花/.test(p.job)?2:/烘焙|面包/.test(p.job)?3:/咖啡/.test(p.job)?1:/运动|教练/.test(p.job)?11:i%14;
+     p.bag[id]=1;p.bag[[0,2,3,7,9,14,17][i%7]]=1;
+   }
+ }
+ if(!t.lore&&!t.player.packed){
+    t.player.packed=true;
+    if(!Object.keys(t.player.bag).length)t.player.bag={0:1,2:3,3:2,4:1,7:1,14:1};
+ }
  if(!t.market.enabled)return;
  t.player.cash??=160;
  t.people.forEach((p,i)=>{p.cash??=85+13*(i%8)});
@@ -91,6 +116,7 @@ export function trade(t,o,i,id,sell=false){
 }
 function actor(t,o){return o===t.player?t.avatar??starter:o}
 export function equipped(t,o,id){
+ if(!wearable(id))return false;
  const [,,,field,v]=goods[id],a=actor(t,o);
  return field==='look'?a.look===v:!!field&&a.dna?.[field]===v;
 }

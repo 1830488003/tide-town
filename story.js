@@ -1,7 +1,7 @@
 import {roomName} from './rooms.js';
 import {parks,landmark} from './plazas.js';
 // Save-local continuity. Only confirmed entries can reach the cast.
-import {goods,consumable,wearable} from './market.js';
+import {stock,goods,consumable,wearable} from './market.js';
 const clean=(s,n)=>typeof s==='string'?s.replace(/[\x00-\x1f<>]/g,' ').trim().slice(0,n):'';
 const key=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 const valid=(s,n)=>typeof s==='string'&&s.length<=n;
@@ -9,8 +9,8 @@ const list=(a,n,fn)=>Array.isArray(a)&&a.length<=n&&a.every(fn);
 const kinds=['任务','剧情'];
 const states=['候选','进行中','已完成','已搁置'];
 // Rules are data only. NPC indices are remapped on roster removal.
-export const activities=['交谈','进入','坐下','赠送','购入','售出','穿戴','使用'];
-export const residentEvent=event=>event==='交谈'||event==='赠送';
+export const activities=['交谈','进入','坐下','赠送','收到','购入','售出','穿戴','使用'];
+export const residentEvent=event=>event==='交谈'||event==='赠送'||event==='收到';
 export const placeEvent=event=>event==='进入'||event==='坐下';
 export function targets(t,event){
     if(residentEvent(event))return t.people.map(p=>p.name);
@@ -42,7 +42,7 @@ export function signal(t,event,index){
         const r=c.trigger;
         if(c.state!=='进行中'||r?.event!==event||r.index!==index)continue;
         const target=targets(t,event)[index];
-        const line=({交谈:'与'+target+'交谈过',进入:'进入了'+target,坐下:'在'+target+'坐下',赠送:'向'+target+'赠送了物品'})[event]||event+'了'+target;
+        const line=({交谈:'与'+target+'交谈过',进入:'进入了'+target,坐下:'在'+target+'坐下',收到:'收到'+target+'的赠礼',赠送:'向'+target+'赠送了物品'})[event]||event+'了'+target;
         if(change(t,c.id,r.finish?'完成':'记录',line)){
             delete c.trigger;
             updated.push(c.title);
@@ -88,9 +88,6 @@ export function continuity(t,name){
     const relevant=cards.filter(c=>c.state!=='候选'&&(!name||c.who.includes(name)));
     return [...relevant.filter(c=>c.state==='进行中'),...relevant.filter(c=>c.state!=='进行中').slice(-4)].map(digest);
 }
-function inventory(o){
-    return Object.entries(o.bag||{}).filter(([,qty])=>qty).slice(-8).map(([id,qty])=>goods[id][0]+'×'+qty);
-}
 export function snapshot(t,direction='',focus=0){
     const s=book(t),l=t.lore,active=s.cards.filter(c=>c.state==='进行中');
     const target=s.cards.find(c=>c.state!=='候选'&&c.id===focus);
@@ -106,7 +103,7 @@ export function snapshot(t,direction='',focus=0){
     const cast=t.people.map(p=>({p,score:(named.includes(p.name)?50-named.indexOf(p.name):0)+rank(p.name)*6+(p.log.length?3:0)+(p.status?1:0)}))
       .sort((a,b)=>b.score-a.score).slice(0,10).map(({p},i)=>({
         姓名:p.name,身份:p.job,性格:p.trait.slice(0,48),关系:p.ties?.slice(0,2).map(x=>x.slice(0,48)),
-        好感:p.bond,近况:p.status?.slice(0,120),随身:inventory(p),
+        好感:p.bond,近况:p.status?.slice(0,120),随身:stock(t,p).slice(0,8),
         最近私聊:i<5?p.log.slice(-4).map((line,j)=>excerpt(line,j%2?200:100)):undefined
       }));
     const hints=[...(l?.tasks||[]).map(x=>['任务',x.name,x.who,x.condition]),...(l?.events||[]).map(x=>['事件',x.name,x.at])]
@@ -115,7 +112,7 @@ export function snapshot(t,direction='',focus=0){
         世界:l?.name||'潮汐镇',背景:background,世界书可选线索并非事实:hints,
         地点:t.shops.map(h=>h.name).filter(n=>!/^街区住宅 \d+$/.test(n)).sort((a,b)=>rank(b)-rank(a)).slice(0,25).concat(l?.pins.map(p=>p.name)||[]),
         滨水休憩点:l?undefined:parks.map(a=>a.name),室内布局:t.shops[t.indoor]?roomName(t.shops[t.indoor],t.lore):undefined,当前地点:t.shops[t.indoor]?.name||landmark(t.player.x,t.player.z)?.name||(l?undefined:'街区'),镇内分钟:Math.floor(t.time),玩家:t.avatar?.name||'玩家',
-        随身:inventory(t.player),可用人物:t.people.map(p=>p.name),相关人物:cast,
+        随身:stock(t,t.player).slice(0,8),可用人物:t.people.map(p=>p.name),相关人物:cast,
         避免重复标题:[...s.ignored.slice(-12),...s.cards.map(c=>c.title)],
         已收束:s.cards.filter(c=>states.indexOf(c.state)>1).slice(-6).map(digest),
         正在进行:active.map(digest),尚未发生的追踪条件:active.filter(c=>c.trigger).map(c=>[c.title,c.trigger.event,targets(t,c.trigger.event)[c.trigger.index]]),指定延续:target&&{状态:target.state,题目:target.title,原文:target.text,最新进展:target.note,知情人:target.who},
