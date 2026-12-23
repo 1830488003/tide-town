@@ -1,10 +1,14 @@
-import * as tavern from '../../../../script.js';
-import * as worldInfo from '../../../world-info.js';
-import {encounter,visibleReply,withEncounterScan} from './dialogue.js';
-
-// Only load the scene after the player asks to enter.
+// Keep the launcher independent of optional host and dialogue modules.
 let generating = false;
-const getCtx = () => window.SillyTavern?.getContext?.();
+function getCtx(){
+    try { return window.SillyTavern?.getContext?.(); }
+    catch (error) { console.warn('[潮汐镇] 酒馆上下文尚未就绪', error); }
+}
+function storage(){
+    const account=getCtx()?.accountStorage;
+    if(account?.getItem && account?.setItem)return account;
+    try { return window.localStorage; } catch { return null; }
+}
 function current(){
     const c=getCtx(),ch=c?.characters?.[c.characterId];
     return {c,ch,scope:JSON.stringify([ch?.avatar||c?.groupId||'',c?.getCurrentChatId?.()||''])};
@@ -36,7 +40,9 @@ async function loadBook(source,scope){
 async function withModel(run){
     const ctx=getCtx();
     if(!ctx||ctx.onlineStatus==='no_connection')throw Error('请先连接酒馆模型');
-    if(generating||tavern.isGenerating?.()||document.body.classList.contains('generating'))throw Error('酒馆正在生成，请稍候');
+    const tavern=await import('../../../../script.js').catch(()=>null);
+    // 1.14 exposes is_send_press but has no isGenerating().
+    if(generating||(tavern?.isGenerating?.() ?? tavern?.is_send_press)||document.body.classList.contains('generating'))throw Error('酒馆正在生成，请稍候');
     generating=true;
     try{return await run(ctx);}
     finally{generating=false;}
@@ -44,7 +50,7 @@ async function withModel(run){
 const sceneURL = new URL('./town.html', import.meta.url);
 function install() {
     if (document.getElementById('tide-launch')) return;
-    const store = getCtx()?.accountStorage ?? localStorage;
+    const store = storage();
     // Keep phone preferences separate from the old desktop pixel coordinates.
     const mobile = matchMedia('(pointer: coarse), (max-width: 1000px)');
     const storageKey = () => mobile.matches ? 'tide.launch.mobile.v2' : 'tide.launch';
@@ -133,21 +139,37 @@ function install() {
     menu.id='tide-wand'; menu.className='list-group-item flex-container flexGap5';
     menu.innerHTML='<i class="fa-solid fa-water"></i><span>潮汐镇 · 3D 社区</span>';
     menu.onclick=openTown;
-    document.getElementById('extensionsMenu')?.append(menu);
     const settings=document.createElement('div');
     settings.id='tide-settings';
-    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
+    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区 <small>v1.3.3</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
     settings.querySelector('button').onclick=openTown;
     const toggle=settings.querySelector('input');
     toggle.checked=!launch.hidden;
     settings.querySelector('#tide-reset').onclick=()=>{
         ui={};toggle.checked=true;position();save();
     };
-    mobile.addEventListener('change',()=>{
+    const onDeviceChange=()=>{
         drag=null;moved=false;ui=readUI();position();toggle.checked=!launch.hidden;
-    });
+    };
+    if(mobile.addEventListener)mobile.addEventListener('change',onDeviceChange);
+    else mobile.addListener?.(onDeviceChange);
     toggle.onchange=()=>{ui.hide=!toggle.checked;position();save();};
-    (document.getElementById('extensions_settings2')||document.getElementById('extensions_settings'))?.append(settings);
+    // The wand template can arrive after DOMContentLoaded. Reuse the same nodes.
+    function attach(){
+        const panel=document.getElementById('extensions_settings2')||document.getElementById('extensions_settings');
+        if(panel && settings.parentNode!==panel)panel.append(settings);
+        if(!menu.isConnected)document.getElementById('extensionsMenu')?.append(menu);
+        return settings.isConnected && menu.isConnected;
+    }
+    if(!attach()){
+        const observer=new MutationObserver(()=>{if(attach())observer.disconnect();});
+        observer.observe(document.body,{childList:true,subtree:true});
+        setTimeout(()=>observer.disconnect(),15000);
+    }
+    const ctx=getCtx();
+    if(ctx?.eventSource?.on && ctx.eventTypes?.APP_READY){
+        ctx.eventSource.on(ctx.eventTypes.APP_READY,()=>{attach();schedule();});
+    }
     // Direct play link for browser testing. A normal tavern tab stays untouched.
     function handleLink(){
         if(location.hash==='#tide-town')openTown();
@@ -161,7 +183,7 @@ function install() {
         const active=document.activeElement;
         function close(){try{f.contentWindow?.tideSave?.();}finally{f.remove(); if(location.hash==='#tide-town')history.replaceState(history.state,'',location.pathname+location.search); active?.focus?.();}}
         // Direct same-origin bridge, scoped to this frame only.
-        f.tideBridge={store,close,books,loadBook,scope:()=>current().scope,
+        f.tideBridge={store:storage(),close,books,loadBook,scope:()=>current().scope,
         ask(systemPrompt,prompt,responseLength=380){
             return withModel(ctx=>ctx.generateRaw({systemPrompt,prompt,responseLength,trimNames:false}));
         },
@@ -171,6 +193,8 @@ function install() {
                 const active=()=>f.isConnected&&current().scope===scope;
                 if(!active())throw Error('聊天已切换，请重新打开小镇');
                 const quietPrompt=[system,'以下是当前镇内存档资料。',prompt,'只输出所要求的 JSON。'].join('\n');
+                const {visibleReply}=await import('./dialogue.js');
+                if(!active())throw Error('聊天已切换，请重新打开小镇');
                 const result=await ctx.generateQuietPrompt({quietPrompt,skipWIAN:false,quietToLoud:true,responseLength,removeReasoning:true});
                 if(!active())throw Error('聊天已切换，请重新打开小镇');
                 return visibleReply(result);
@@ -182,11 +206,15 @@ function install() {
                 if(!ctx.getCurrentChatId?.())throw Error('请先打开酒馆角色聊天');
                 const active=()=>f.isConnected&&current().scope===scope;
                 if(!active())throw Error('聊天已切换，请重新打开小镇');
+                const [{encounter,visibleReply,withEncounterScan},worldInfo]=await Promise.all([
+                    import('./dialogue.js'),import('../../../world-info.js').catch(()=>null),
+                ]);
+                if(!active())throw Error('聊天已切换，请重新打开小镇');
                 const quietPrompt=encounter(ctx.name1,turn);
                 const run=()=>ctx.generateQuietPrompt({
                     quietPrompt,skipWIAN:false,quietToLoud:true,removeReasoning:true,
                 });
-                const reply=worldInfo.world_info_depth===0&&turn.scan
+                const reply=worldInfo?.world_info_depth===0&&turn.scan
                     ?await withEncounterScan(ctx,turn,quietPrompt,active,run)
                     :await run();
                 if(!active())throw Error('聊天已切换，请重新打开小镇');
@@ -200,7 +228,6 @@ function install() {
         document.body.append(f); f.focus();
     }
 }
-const ctx=getCtx();
-if(ctx?.eventSource && ctx.eventTypes?.APP_READY) ctx.eventSource.on(ctx.eventTypes.APP_READY,install);
-else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});
+// Do not gate the UI on APP_READY: onboarding or another extension can delay it.
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});
 else install();
