@@ -878,7 +878,7 @@ function settings(){
         undo.push(JSON.stringify(app.t));if(undo.length>15)undo.shift();app.t=createTown();badSave=false;loadPulse(true);game.build(true);save();close();notify('已重建小镇');
     });
     el('p','点地面走路，自由视角可拖动转向，走近按 E 互动，开车按空格刹车，街区可直达车辆和咖啡馆。左上时间可暂停或加速。');
-    el('small','潮汐镇  1.3.1   /   '+(bridge?'SillyTavern':'浏览器试玩'));
+    el('small','潮汐镇  1.3.2   /   '+(bridge?'SillyTavern':'浏览器试玩'));
 }
 $('#import').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;

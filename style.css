@@ -9,12 +9,17 @@
     box-shadow:0 3px 14px #14372d55; cursor:grab; touch-action:none; font-size:19px;
     user-select:none; -webkit-user-select:none; transform:none; transition:none;
 }
+#tide-launch span {display:none}
+#tide-launch > * {pointer-events:none}
 @media (pointer:coarse), (max-width:1000px) {
-    #tide-launch {width:48px; height:48px; font-size:21px}
+    #tide-launch {
+        width:96px; height:48px; display:flex; align-items:center; justify-content:center;
+        gap:5px; border-radius:24px; background:#09645e; color:#fff;
+    }
+    #tide-launch span {display:inline; white-space:nowrap; font:700 15px/1.2 system-ui,sans-serif; color:inherit}
     #tide-settings button {min-height:44px; max-width:100%; white-space:normal}
 }
 #tide-launch[hidden]{display:none!important}
-#tide-launch i{pointer-events:none}
 #tide-frame{position:fixed;z-index:2147483646;inset:0;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none;max-height:none;background:#9bdfea;border:none;display:block;margin:0;padding:0;color-scheme:light}
 #tide-settings button{width:auto}
 #tide-wand{align-items:center;cursor:pointer}

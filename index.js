@@ -1,5 +1,5 @@
-import {isGenerating} from '../../../../script.js';
-import {world_info_depth} from '../../../world-info.js';
+import * as tavern from '../../../../script.js';
+import * as worldInfo from '../../../world-info.js';
 import {encounter,visibleReply,withEncounterScan} from './dialogue.js';
 
 // Only load the scene after the player asks to enter.
@@ -36,7 +36,7 @@ async function loadBook(source,scope){
 async function withModel(run){
     const ctx=getCtx();
     if(!ctx||ctx.onlineStatus==='no_connection')throw Error('请先连接酒馆模型');
-    if(generating||isGenerating()||document.body.classList.contains('generating'))throw Error('酒馆正在生成，请稍候');
+    if(generating||tavern.isGenerating?.()||document.body.classList.contains('generating'))throw Error('酒馆正在生成，请稍候');
     generating=true;
     try{return await run(ctx);}
     finally{generating=false;}
@@ -47,7 +47,7 @@ function install() {
     const store = getCtx()?.accountStorage ?? localStorage;
     // Keep phone preferences separate from the old desktop pixel coordinates.
     const mobile = matchMedia('(pointer: coarse), (max-width: 1000px)');
-    const storageKey = () => mobile.matches ? 'tide.launch.mobile' : 'tide.launch';
+    const storageKey = () => mobile.matches ? 'tide.launch.mobile.v2' : 'tide.launch';
     function readUI(){
         try {
             const value = JSON.parse(store.getItem(storageKey()));
@@ -65,7 +65,7 @@ function install() {
     launch.type = 'button';
     launch.title = '潮汐镇 · 点击进入，拖动移位';
     launch.setAttribute('aria-label','打开潮汐镇');
-    launch.innerHTML = '<i class="fa-solid fa-water"></i>';
+    launch.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2 7q2.5-4 5 0t5 0 5 0 5 0M2 13q2.5-4 5 0t5 0 5 0 5 0M2 19q2.5-4 5 0t5 0 5 0 5 0"/></svg><span>潮汐镇</span>';
     document.body.append(launch);
     const viewport=window.visualViewport;
     const clamp01=n=>Math.min(1,Math.max(0,n));
@@ -74,7 +74,7 @@ function install() {
         const h=Math.min(document.documentElement.clientHeight, viewport?.height || innerHeight);
         const style=getComputedStyle(launch);
         const safe=edge=>parseFloat(style.getPropertyValue('--tide-'+edge))||0;
-        const x=safe('left')+12, y=safe('top')+(h>310?64:8);
+        const x=safe('left')+12, y=safe('top')+(mobile.matches?Math.min(64,Math.max(44,h*.09)):(h>310?64:8));
         const width=Math.max(0,w-x-12-safe('right')-launch.offsetWidth);
         const height=Math.max(0,h-y-(h>310?78:8)-safe('bottom')-launch.offsetHeight);
         return {x:x+(viewport?.offsetLeft||0),y:y+(viewport?.offsetTop||0),width,height};
@@ -85,8 +85,8 @@ function install() {
         const b=bounds();
         const fraction=(ratio,old,start,length,fallback)=>clamp01(Number.isFinite(ratio)?ratio:
             Number.isFinite(old)&&length>0?(old-start)/length:fallback);
-        launch.style.left=Math.round(b.x+b.width*fraction(ui.rx,ui.x,b.x,b.width,1))+'px';
-        launch.style.top=Math.round(b.y+b.height*fraction(ui.ry,ui.y,b.y,b.height,.36))+'px';
+        launch.style.left=Math.round(b.x+b.width*fraction(ui.rx,ui.x,b.x,b.width,mobile.matches?0:1))+'px';
+        launch.style.top=Math.round(b.y+b.height*fraction(ui.ry,ui.y,b.y,b.height,mobile.matches?0:.36))+'px';
     }
     let pending=false,drag=null,moved=false;
     function schedule(){
@@ -186,7 +186,7 @@ function install() {
                 const run=()=>ctx.generateQuietPrompt({
                     quietPrompt,skipWIAN:false,quietToLoud:true,removeReasoning:true,
                 });
-                const reply=world_info_depth===0&&turn.scan
+                const reply=worldInfo.world_info_depth===0&&turn.scan
                     ?await withEncounterScan(ctx,turn,quietPrompt,active,run)
                     :await run();
                 if(!active())throw Error('聊天已切换，请重新打开小镇');
