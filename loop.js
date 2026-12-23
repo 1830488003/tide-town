@@ -1,55 +1,55 @@
 import * as T from './three.js';
 import {span,half,free,dist,local,wrap,safePoint} from './world.js';
 
-// Only the static scenery is tiled. The nine visible tile positions share per-sector
-// instance buffers, geometry, textures and materials. The world still has one save.
+// Each group is placed at its closest image. The city is wider than two
+// view distances, so a sector never needs two simultaneous instances.
 export function neighborhood(scene){
     const tiles=new T.Group();scene.add(tiles);
-    const units=[],offsets=[-span,0,span];
+    const sectors=new Map(),signs=[];
     function build(blocks,labels){
-        for(const m of units)m.dispose();
-        units.length=0;tiles.clear();
-        const sectors=new Map();
+        tiles.traverse(m=>{if(m.isInstancedMesh)m.dispose()});
+        tiles.clear();sectors.clear();signs.length=0;
         const transform=new T.Matrix4(),color=new T.Color();
         for(const m of Object.values(blocks.list)){
-            // Frustum culling the individual sectors avoids submitting nine whole towns.
             const bins=new Map();
             for(let i=0;i<m.count;i++){
                 m.getMatrixAt(i,transform);
                 const e=transform.elements;
-                const cell=Math.floor((e[12]+half)/32)+10*Math.floor((e[14]+half)/32);
-                if(!bins.has(cell))bins.set(cell,[]);
-                bins.get(cell).push(i);
+                const cx=Math.floor((e[12]+half)/32)*32-half+16,cz=Math.floor((e[14]+half)/32)*32-half+16;
+                const key=cx+','+cz;
+                if(!sectors.has(key)){
+                    const group=new T.Group();sectors.set(key,{cx,cz,group});tiles.add(group);
+                }
+                if(!bins.has(key))bins.set(key,[]);
+                bins.get(key).push(i);
             }
-            for(const [cell,items] of bins){
+            for(const [key,items] of bins){
                 const part=new T.InstancedMesh(m.geometry,m.material,items.length);
                 items.forEach((j,i)=>{
                     m.getMatrixAt(j,transform);part.setMatrixAt(i,transform);
                     m.getColorAt(j,color);part.setColorAt(i,color);
                 });
-                part.computeBoundingSphere();
-                part.castShadow=m.castShadow;part.receiveShadow=m.receiveShadow;
-                if(!sectors.has(cell))sectors.set(cell,[]);
-                sectors.get(cell).push(part);
+                part.computeBoundingSphere();part.castShadow=m.castShadow;part.receiveShadow=m.receiveShadow;
+                sectors.get(key).group.add(part);
             }
         }
-        for(const x of offsets)for(const z of offsets){
-            const tile=new T.Group();tile.position.set(x,0,z);tiles.add(tile);
-            for(const group of sectors.values())for(const part of group){
-                const copy=x||z?new T.InstancedMesh(part.geometry,part.material,0):part;
-                if(copy!==part){
-                    copy.instanceMatrix=part.instanceMatrix;copy.instanceColor=part.instanceColor;
-                    copy.count=part.count;copy.boundingSphere=part.boundingSphere;
-                    copy.castShadow=part.castShadow;copy.receiveShadow=part.receiveShadow;
-                }
-                tile.add(copy);units.push(copy);
-            }
-            tile.add(labels.clone());
-            tile.updateMatrixWorld(true);
-            tile.traverse(m=>{m.matrixAutoUpdate=false;m.matrixWorldAutoUpdate=false;});
+        for(const src of labels.children){
+            const copy=src.clone();tiles.add(copy);signs.push({copy,x:src.position.x,z:src.position.z});
         }
     }
-    return {build};
+    function focus(p,low){
+        for(const {cx,cz,group} of sectors.values()){
+            const dx=wrap(cx-p.x),dz=wrap(cz-p.z);
+            group.visible=dx*dx+dz*dz<(low?88:110)**2;
+            if(group.visible)group.position.set(Math.round((dx+p.x-cx)/span)*span,0,Math.round((dz+p.z-cz)/span)*span);
+        }
+        for(const {copy,x,z} of signs){
+            const dx=wrap(x-p.x),dz=wrap(z-p.z);
+            copy.visible=dx*dx+dz*dz<(low?24:39)**2;
+            if(copy.visible){copy.position.x=p.x+dx;copy.position.z=p.z+dz}
+        }
+    }
+    return {build,focus};
 }
 
 // Four-neighbor paths wrap at both edges. Queue entries are canonical cell IDs.

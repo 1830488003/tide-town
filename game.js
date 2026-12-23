@@ -1,4 +1,13 @@
-import {looks,cuts} from './appearance.js';
+import {roomName,roomTypes} from './rooms.js';
+import {parks,terrace,landmark} from './plazas.js';
+import {previews} from './previews.js';
+import {quarters,borough,blueprints,families} from './quarters.js';
+import {groups,decorStart,decorNames} from './assets.js';
+import {activities,targets,signal,unbindPerson,book,conversation,record,propose,change,continuity,request,snapshot} from './story.js';
+import {services,serviceOf,setup,trade,goods,use,equipped,wearable,consumable,commerceTurn,cancelOrders,shopping,shopList} from './market.js';
+import {sizes,seat,architecture,district} from './design.js';
+import {races,identityHint,themeHint,themeLook,baseNames} from './catalog.js';
+import {looks,cuts,starter,designParams,designHelp} from './appearance.js';
 import {studio} from './studio.js';
 import {door,style} from './art.js';
 import {types} from './fleet.js';
@@ -25,11 +34,12 @@ const paths={
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(n=>{n.innerHTML=icon(n.dataset.icon);if(n.title)n.setAttribute('aria-label',n.title);});
 const bridge=window.frameElement?.tideBridge;
-const baseKey='tide.town.v1';
+const legacyKey='tide.town.v1',initialScope=bridge?.scope?.()||'file';
+const baseKey=bridge?legacyKey+'.'+initialScope:legacyKey;
 let store=bridge?.store,key=baseKey;
 if(!store)try{store=localStorage;}catch{store={getItem:()=>null,setItem:()=>{throw Error('Storage disabled');}};}
 const undo=[],main=$('main'),aside=$('aside');
-let game,toastTimer,dialog=0,near=-1,busy=false,badSave=false;
+let gallery,game,toastTimer,dialog=0,near=-1,busy=false,badSave=false;
 let prefs={};
 try{prefs=JSON.parse(store.getItem('tide.camera.v1')||'{}')||{};}catch{}
 const app={shop:visit,notify,scan:prefs.scan!==false,over:prefs.over===true,autoCamera:prefs.autoCamera!==false,t:createTown(),speed:1,low:innerWidth<850,panel:false,talking:-1,save,close,select,hud,interact};
@@ -59,13 +69,14 @@ function edit(fn,reset=false){
     }catch(e){notify(e.message);return false;}
 }
 function close(){
+    gallery?.clear();gallery=null;
     if(app.studio){app.studio=null;document.body.classList.remove('styling');document.querySelector('.fitbar')?.remove();}
     if($('#toast').textContent.startsWith('拖动转向'))$('#toast').hidden=true;
     chatResize.disconnect();
     dialog++;app.talking=-1;app.panel=false;aside.hidden=true;main.replaceChildren();document.body.classList.remove('open','portrait');game?.stop();
 }
 function open(title,back){
-    close();app.panel=true;aside.hidden=false;document.body.classList.add('open');$('h2').textContent=title;
+    close();$('#toast').hidden=true;app.panel=true;aside.hidden=false;document.body.classList.add('open');$('h2').textContent=title;
     $('#back').hidden=!back;on('#back',back||close);main.scrollTop=0;return dialog;
 }
 function el(tag,str='',cls='',parent=main){
@@ -193,13 +204,16 @@ async function advance(town,config,focus){
 }
 function directory(){
     open('居民名册 · '+app.t.people.length);
-    const search=el('input');search.placeholder='搜索姓名或职业';search.setAttribute('aria-label','搜索居民');
+    const men=app.t.people.filter(p=>p.dna?.sex===1).length;
+    el('small','男 '+men+' 人　女 '+(app.t.people.length-men)+' 人');
+    const search=el('input');search.placeholder='搜索姓名、职业、性别或种族';search.setAttribute('aria-label','搜索居民');
     const entries=el('div');entries.id='entries';
     function list(){
         entries.replaceChildren();
         app.t.people.forEach((p,i)=>{
-            if(!(p.name+p.job).includes(search.value.trim()))return;
-            const entry=row(p.name,p.job+' · '+activity(app.t,i).loc+(p.bond?' · 好感 '+p.bond:''),p.color,()=>talk(i),entries);
+            const identity=(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0];
+            if(!(p.name+p.job+identity+(p.dna?.race===1&&!p.dna.sex?'猫娘':'')+(p.dna?.race>=8?'福瑞':'')).includes(search.value.trim()))return;
+            const entry=row(p.name,identity+' · '+p.job+' · '+activity(app.t,i).loc+(p.bond?' · 好感 '+p.bond:''),p.color,()=>talk(i),entries);
             statusLine(i,entry.querySelector('span'));
         });
         if(!entries.childElementCount)el('p','没有找到这位居民','',entries);
@@ -211,22 +225,26 @@ function talk(i){
     open(p.name,directory);app.talking=i;
     document.body.classList.toggle('portrait',app.autoCamera);
     $('#toast').hidden=true;
-    el('p',p.job+' · '+p.trait+' ｜ 好感 '+p.bond+' / 100');
-    el('small',game.inside&&game.host===i?'吧台 · '+app.t.shops[app.t.indoor].name:'日程 · '+a.loc+' / '+a.what+(p.ties?.length?' ｜ '+p.ties[0]:''));
+    el('p',(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+p.job+' · '+p.trait+' ｜ 好感 '+p.bond+' / 100');
+    el('small',game.inside&&game.host===i?'室内 · '+app.t.shops[app.t.indoor].name:'日程 · '+a.loc+' / '+a.what+(p.ties?.length?' ｜ '+p.ties[0]:''));
+    if(shopping(app.t,p))el('small','计划购买 · '+goods[p.errand.item][0]+'，抵达门口后结算');
     const bar=el('div','','flex');
     if(!game.inside||game.host!==i)button('去身边',()=>{const n=game.crowd[i];game.jump({x:n.x,z:n.z+2});close();notify('已到 '+p.name+' 身边');},'',bar);
-    button('编辑居民',()=>form('npc',i),'',bar);
+    button('编辑居民',()=>form('npc',i),'',bar);button('查看背包',()=>inventory(i),'',bar);
     const log=el('div','','messages');
     statusLine(i,log);
     el('div',p.line,'bubble',log);
     p.log.forEach((s,j)=>el('div',s,'bubble'+(j%2?'':' self'),log));
     function reply(u,v){
         p.log=[...p.log,u.slice(0,350),v.slice(0,2400)].slice(-8);p.bond=Math.min(100,p.bond+4);
+        const tracked=conversation(app.t,p,u,v);
+        commerceTurn(app.t,i,game.crowd);
         const saved=save();
         const count=saved&&bridge&&pulse.enabled&&sceneScope===scopeId();
         const focus=count?countTurn(pulse,p.name):null;
         const stored=count&&persistPulse();
         talk(i);
+        if(tracked.length)notify('已更新 · '+tracked.join('、'));
         if(!app.autoCamera)main.scrollTop=main.scrollHeight;
         if(stored&&focus)void advance(app.t,pulse,focus);
     }
@@ -246,15 +264,15 @@ function talk(i){
             if(advancing)return notify('全镇近况生成中，可先输入，完成后再发送');
             if(!bridge.dialogue)return notify('请刷新酒馆以加载上下文接口');
             if(busy||running)return notify('上一条请求还在生成中');
-            if(scope!==scopeId()||(key!==baseKey&&sceneScope!==scope))return notify('聊天已切换，请重新打开小镇');
+            if(scope!==scopeId()||sceneScope!==scope)return notify('聊天已切换，请重新打开小镇');
             const old=trigger.textContent;
             busy=true;greet.disabled=send.disabled=n.disabled=true;trigger.textContent='生成中…';
             try{
                 const now=activity(app.t,i),mins=Math.floor(app.t.time);
                 const text=await bridge.dialogue({
-                    npc:{name:p.name,job:p.job,trait:p.trait,ties:p.ties||[],bond:p.bond,line:p.line,status:p.status},
+                    npc:{name:p.name,inventory:app.t.market.enabled&&{余额:p.cash,随身物品:Object.keys(p.bag).filter(id=>p.bag[id]).slice(-8).map(id=>goods[id][0]+'×'+p.bag[id])},appearance:(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+looks[p.look],job:p.job,trait:p.trait,ties:p.ties||[],bond:p.bond,line:p.line,status:p.status},
                     time:String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0'),
-                    location:game.inside&&game.host===i?app.t.shops[app.t.indoor].name:now.loc,activity:game.inside&&game.host===i?'在咖啡馆吧台交谈'+(app.t.drink?'，玩家拿着'+app.t.drink:''):now.what,scan:app.scan,history:p.log.slice(-8),message,
+                    location:game.inside&&game.host===i?app.t.shops[app.t.indoor].name:now.loc,activity:game.inside&&game.host===i?'在'+roomName(app.t.shops[app.t.indoor],app.t.lore)+'交谈'+(app.t.drink?'，玩家拿着'+app.t.drink:''):now.what,threads:continuity(app.t,p.name),scan:app.scan,history:p.log.slice(-8),message,
                 },scope);
                 if(opened!==dialog||app.t.people[i]!==p||scope!==scopeId())return;
                 if(!text)return notify('没有收到有效回复，请检查酒馆连接或预设');
@@ -294,35 +312,258 @@ function select(k,i){
         game.walkTo(a,()=>{if(dist(a,app.t.player)<2.45)visit(i);});notify('正前往 '+app.t.shops[i].name+' 门口');return;
     }
     const prop=app.t.props[i];
-    if(!prop.kind){if(dist(prop,app.t.player)<2.12)game.sit(i);else game.walkTo(prop,()=>{if(dist(prop,app.t.player)<2.15)game.sit(i);});}
+    if(seat(prop.kind)){if(dist(prop,app.t.player)<2.12)game.sit(i);else game.walkTo(prop,()=>{if(dist(prop,app.t.player)<2.15)game.sit(i);});}
     else notify(objects[prop.kind]+' · 在造物中编辑');
 }
 function visit(i){
-    const h=app.t.shops[i];
-    if(style(h,i)===1){game.enter(i);return;}
-    open(h.name);el('p',(app.t.lore?'世界书地点':shops[h.kind])+' · '+h.floors+' 层');
-    const links=app.t.people.map((p,j)=>({p,j})).filter(({p,j})=>p.sites?.some(s=>s.lot===i)||activity(app.t,j).loc===h.name);
-    if(links.length){el('h3','常来这里的居民');for(const {p,j} of links)row(p.name,p.job,p.color,()=>talk(j));}
-    else el('p','这里暂未开放室内。可在街区地图前往咖啡馆。');
-    button('返回街道',close,'primary');
+    close();game.enter(i);
+}
+function inventory(index=-1){
+    const t=app.t,o=index===-1?t.player:t.people[index],self=index===-1;
+    open(self?'旅行背包':o.name+' · 背包',self?null:()=>talk(index));
+    if(t.market.enabled)el('h3','余额 '+o.cash+' 枚');
+    if(self){
+        button('任务与剧情',journal,'gold');
+        if(t.market.enabled)button('社区消费记录',ledger);
+    }
+    const list=Object.keys(o.bag).map(Number).filter(j=>o.bag[j]);
+    if(!list.length)el('p','暂时没有随身物品。');
+    for(const id of list){
+       const [name,price]=goods[id],wear=wearable(id),worn=equipped(t,o,id);
+       el('p',name+' × '+o.bag[id]+(worn?' · 穿戴中':'')+(t.market.enabled?'　参考价 '+price:''));
+       if(self&&!worn&&(wear||consumable(id)))button(wear?'穿戴 · '+name:'享用 · '+name,()=>{
+          if(use(t,o,id)){record(t,(wear?'换上':'使用')+name);signal(t,wear?'穿戴':'使用',id);save();if(wear)game.refreshOutfit(true);inventory();notify(wear?'已换上'+name:'已享用'+name);}
+       });
+    }
+    if(!self)button('赠送物品',()=>{
+       open('赠送给 '+o.name,()=>inventory(index));
+       let any=false;
+       for(const key of Object.keys(t.player.bag)){
+          const id=+key;
+          if(!t.player.bag[id]||equipped(t,t.player,id))continue;
+          any=true;
+          button('赠送 · '+goods[id][0],()=>{
+            if(!t.player.bag[id]||o.bag[id]>=999)return notify('背包空间不足');
+            t.player.bag[id]--;o.bag[id]=(o.bag[id]||0)+1;o.bond=Math.min(100,o.bond+2);
+            if(wearable(id)){use(t,o,id);game.refreshOutfit()}
+            record(t,'赠送'+goods[id][0],o.name);signal(t,'赠送',index);save();inventory(index);notify('好感 +2');
+          });
+       }
+       if(!any)el('p','没有可赠送的闲置物品。');
+    });
+}
+let includeTavern=false;
+function journal(){
+    const d=open('任务与剧情'),t=app.t,s=book(t),scope=sceneScope;
+    const active=s.cards.filter(c=>c.state==='进行中'),pending=s.cards.filter(c=>c.state==='候选');
+    const history=s.cards.filter(c=>['已完成','已搁置'].includes(c.state));
+    const current=()=>dialog===d&&app.t===t&&scope===scopeId()&&(!bridge||window.frameElement?.isConnected);
+    function commit(fn){
+        if(!current())return notify('聊天已切换，请重新打开小镇');
+        if(badSave)return notify('请先恢复存档');
+        const backup=structuredClone(s);
+        try{
+            if(!fn())return notify('未能更新，请检查进行中的数量或填写进展');
+            if(!save()){t.story=backup;journal();return;}
+            journal();
+        }catch(e){t.story=backup;journal();notify(e.message==='请先处理候选'?e.message:'返回格式不正确，原有进度未变');}
+    }
+    el('small',(t.lore?.name||'默认小镇')+' · '+s.events.length+' 条近期经历 · '+active.length+' 条进行中');
+    const hint=input('这次想探索什么？（可留空）','',180,true);
+    hint.placeholder='顺着上次谈话中的矛盾，给我一条新的线索';
+    const sources=[...active,...history.slice().reverse()];
+    const pick=choice('从哪里继续',['跟随当前存档',...sources.map(c=>c.state+' · '+c.title)],0);
+    if(!sources.length)pick.parentElement.hidden=true;
+    const mode=choice('生成依据',['镇内存档与导入的世界书','再加酒馆角色卡、聊天与触发的世界书'],+includeTavern);
+    mode.onchange=()=>{includeTavern=mode.value==='1';};
+    mode.disabled=!bridge?.story;
+    const controls=el('div','','flex');
+    const explain=el('small',bridge?'每次点击生成调用 1 次酒馆模型，可能计费。候选采纳后才影响剧情。':'独立版可手写、导入和追踪剧情。AI 生成请从酒馆打开。');
+    const preview=el('details','','book-info');
+    el('summary','查看本次提交的镇内资料','',preview);
+    const content=el('pre','','story-preview',preview);
+    const selected=()=>sources[+pick.value-1]?.id;
+    const refresh=()=>{if(preview.open)content.textContent=JSON.stringify(snapshot(t,hint.value,selected()),null,2);};
+    preview.ontoggle=hint.oninput=pick.onchange=refresh;
+    async function generate(kind){
+        if(!current())return notify('聊天已切换，请重新打开小镇');
+        if(busy||advancing||running)return notify('上一条请求还在生成中');
+        if(badSave)return notify('请先恢复存档');
+        if(pending.length>9)return notify('请先处理候选');
+        const host=mode.value==='1';
+        const args=request(t,kind,hint.value,selected());
+        if(!confirm('将把本存档的近期对话、人物近况、世界书节选和剧情进度'+(host?'连同酒馆上下文':'')+'提交给酒馆模型，调用 1 次，可能计费。继续吗？'))return;
+        busy=true;
+        const widgets=[...main.querySelectorAll('button,textarea,select,input')].filter(n=>!n.disabled);
+        widgets.forEach(n=>n.disabled=true);explain.textContent='正在生成'+kind+'… 离开面板将放弃本次结果。';
+        try{
+            const raw=host?await bridge.story(...args,scope):await bridge.ask(...args);
+            if(!current()){if(dialog===d)notify('聊天已切换，已忽略返回内容');return;}
+            commit(()=>{
+                const count=propose(t,kind,raw);
+                if(!count){notify('本次没有新候选，进度不变');}
+                return true;
+            });
+        }catch(e){
+            if(dialog===d)notify(['请先连接酒馆模型','酒馆正在生成，请稍候','请先打开酒馆角色聊天'].includes(e.message)?e.message:'生成未完成，进度不变');
+        }finally{
+            busy=false;widgets.forEach(n=>n.disabled=false);
+            explain.textContent='每次点击生成调用 1 次酒馆模型，可能计费。候选采纳后才影响剧情。';
+        }
+    }
+    if(bridge)for(const kind of ['任务','剧情'])button('AI 生成'+kind,()=>generate(kind),'primary',controls);
+    function ruleEditor(c,card){
+        const section=el('details','','book-info track-rule',card),r=c.trigger;
+        const caption=el('summary','','',section);
+        const field=(title,options)=>{
+            const control=el('select','','',el('label',title,'',section));
+            for(const name of options)control.add(new Option(name,name));
+            return control;
+        };
+        const action=field('触发动作',['手动记录',...activities]);
+        const target=field('对象',[]),mode=field('触发后',['只记进展','完成此条']);
+        const warn=el('small','','',section);
+        const describe=()=>{
+            const off=action.selectedIndex===0;
+            target.parentElement.hidden=mode.parentElement.hidden=off;
+            caption.textContent=off?'设置触发条件 · 当前手动':action.value+' · '+target.selectedOptions[0].text+' → '+mode.value;
+            warn.textContent=off?'没有合适的动作时，可保留手动记录。':
+                (['购入','售出'].includes(action.value)&&!t.market.enabled?'交易未开启。':'')+
+                (mode.selectedIndex?'下次匹配时会直接完成。':'下次匹配时只记录动作，结果由你判断。')+' 仅触发一次。';
+        };
+        const populate=()=>{
+            target.replaceChildren();
+            if(action.selectedIndex)targets(t,action.value).forEach((n,i)=>{
+                if(action.value==='穿戴'&&!wearable(i)||action.value==='使用'&&!consumable(i))return;
+                target.add(new Option((i+1)+' · '+n,i));
+            });
+        };
+        if(r){action.value=r.event;mode.selectedIndex=+r.finish}
+        populate();if(r)target.value=String(r.index);
+        action.onchange=()=>{populate();describe()};
+        target.onchange=mode.onchange=describe;describe();
+        const apply=()=>{
+            if(action.selectedIndex)c.trigger={event:action.value,index:+target.value,finish:!!mode.selectedIndex};
+            else delete c.trigger;
+            return true;
+        };
+        if(c.state==='进行中')button('保存触发条件',()=>commit(apply),'',section);
+        return apply;
+    }
+    function renderCard(c){
+        const card=el('article','','story-card');
+        el('small',c.kind+' · '+c.state,'',card);
+        el('h3',c.title,'',card);el('p',c.text,'',card);
+        if(c.note)el('p','进展 · '+c.note,'',card);
+        const capture=ruleEditor(c,card);
+        if(c.state==='候选'){
+            const labels=el('label','知情人（顿号分隔，留空仅自己知道）','',card);
+            const names=el('input','','',labels);names.value=c.who.join('、');names.maxLength=102;
+            const buttons=el('div','','flex',card);
+            button('采纳',()=>{
+                const who=[...new Set(names.value.split(/[、，,]/).map(n=>n.trim()).filter(Boolean))];
+                if(who.length>6||who.some(n=>t.people.filter(p=>p.name===n).length!==1))return notify('请填写最多 6 个名册内的唯一姓名');
+                if(active.length>=10)return notify('最多同时追踪 10 条，请先完成或搁置一条');
+                commit(()=>{capture();c.who=who;return change(t,c.id,'采纳')});
+            },'gold',buttons);
+            button('忽略',()=>commit(()=>change(t,c.id,'忽略')),'',buttons);
+        }else{
+            el('small','知情人 · '+(c.who.join('、')||'仅自己'),'',card);
+            const line=el('textarea','','',card);line.placeholder='记录已经发生的变化或结果';line.maxLength=300;
+            const buttons=el('div','','flex',card);
+            for(const op of ['记录','完成','搁置'])button(op,()=>{
+                if(op!=='搁置'&&!line.value.trim())return notify('请先写下进展或结果');
+                commit(()=>change(t,c.id,op,line.value));
+            },op==='记录'?'gold':'',buttons);
+            button('沿此线生成',()=>{pick.value=String(active.indexOf(c)+1);refresh();main.scrollTop=0;hint.focus();},'',card).hidden=!bridge;
+        }
+    }
+    if(pending.length){el('h3','待选择 · '+pending.length);pending.slice().reverse().forEach(renderCard);}
+    if(active.length){el('h3','正在追踪');active.slice().reverse().forEach(renderCard);}
+    if(!pending.length&&!active.length)el('p','可以自由探索，或把对话里值得跟进的事记在这里。');
+    const manual=el('details','','book-info');
+    el('summary','手写任务或剧情','',manual);
+    const type=el('select','','',manual);
+    for(const n of ['任务','剧情'])type.add(new Option(n,n));
+    const title=el('input','','',manual);title.placeholder='标题';title.maxLength=48;
+    const body=el('textarea','','',manual);body.placeholder='写下目标或剧情开端';body.maxLength=400;
+    button('加入候选',()=>{
+        if(!title.value.trim()||!body.value.trim())return notify('请填写标题和正文');
+        commit(()=>propose(t,type.value,JSON.stringify({ideas:[{title:title.value,text:body.value}]}))>0);
+    },'',manual);
+    detail('镇内经历 · 最近 '+s.events.length+' 条',s.events.slice().reverse().map(e=>[e.time,e.who,e.text].filter(Boolean).join(' · ')));
+    if(history.length)detail('已完成与搁置 · '+history.length,history.slice().reverse().map(c=>[c.state,c.title,c.text,c.note].filter(Boolean).join(' · ')));
+}
+
+function ledger(){
+    open('可选交易与消费',settings);
+    const m=app.t.market;
+    const enabled=choice('本存档 · 交易模拟',['关闭','启用交易与钱包'],+!!m.enabled);
+    enabled.onchange=()=>{
+        m.enabled=enabled.value==='1';if(!m.enabled)cancelOrders(app.t);setup(app.t);save();ledger();
+    };
+    el('small','关闭会保留已有物品，取消在途购买。可在「造物 → 编辑所有建筑」为每个地点单独指定经营范围。');
+    if(!m.enabled)return;
+    const supply=choice('未指定经营范围的建筑',['按建筑用途配货','沿用旧版通用商品'],+!!m.legacy);
+    supply.onchange=()=>{m.legacy=!!+supply.value;setup(app.t);save();ledger();};
+    const shops=app.t.shops.filter((_,i)=>shopList(app.t,i).length).length;
+    el('small','可交易 '+shops+' 处 · 仅交谈 '+(app.t.shops.length-shops)+' 处');
+    el('p','本地模拟 · 已推进 '+m.round+' 次 · '+(m.gap?m.turn+' / '+m.gap+' 轮':'已暂停'));
+    const gap=input('每几轮有效对话推进一次，0 暂停',String(m.gap),4);
+    gap.type='number';gap.min=0;gap.max=9999;
+    button('保存频率',()=>{
+       const v=gap.valueAsNumber;
+       if(!Number.isInteger(v)||v<0||v>9999)return notify('请输入 0 到 9999 的整数');
+       if(m.gap!==v){m.gap=v;m.turn=0;if(!v)cancelOrders(app.t);save()}ledger();
+    });
+    el('small','有效对话达到轮数后，部分居民会去附近的商店。到门口才扣款、取货和换装，缺货或钱不够就放弃。频率设为 0 会取消在途购买。商店为补货支付工钱，全程无需模型。');
+    for(const [i,p] of app.t.people.entries())if(shopping(app.t,p)){
+       const {lot,item}=p.errand;
+       row(p.name+' · 想买'+goods[item][0],'前往'+app.t.shops[lot].name+' · 查看居民',p.color,()=>talk(i));
+    }
+    el('h3','最近到店记录');
+    for(const item of m.news)el('p',item);
 }
 function order(i){
-    open(app.t.shops[app.t.indoor].name);el('p','吧台 · 今日试饮');
-    button('和 '+app.t.people[i].name+' 交谈',()=>talk(i),'gold');
-    for(const cup of ['海盐拿铁','冰美式','柚子气泡茶'])button('领取 · '+cup,()=>{app.t.drink=cup;save();close();notify('拿到了'+cup+'，可以找个座位坐下');});
-    if(app.t.drink)button('喝掉'+app.t.drink,()=>{delete app.t.drink;save();close();notify('喝完了，杯子已归还');});
-    button('离开店铺',()=>{close();game.leave();});
+    const t=app.t,j=t.indoor,h=t.shops[j];
+    if(!t.market.enabled||!shopList(t,j).length)return talk(i);
+    open(h.name);el('p','钱包 '+t.player.cash+' 枚　店铺余额 '+h.cash+' 枚');
+    button('和 '+t.people[i].name+' 交谈',()=>talk(i),'gold');
+    el('small','售出价为标价的 55%，向下取整。仅收购本店经营的商品。');
+    for(const id of shopList(t,j)){
+       const [name,price]=goods[id];
+       const complete=sell=>{
+          if(t.indoor!==j||app.t!==t)return;
+          const undoCash=[t.player.cash,h.cash,t.player.bag[id],h.bag[id],t.story&&structuredClone(t.story)];
+          const msg=trade(t,t.player,j,id,sell);
+          if(msg)return notify(msg);
+          record(t,(sell?'售出':'购入')+name+' · '+h.name);
+          signal(t,sell?'售出':'购入',id);
+          if(!save()){[t.player.cash,h.cash,t.player.bag[id],h.bag[id],t.story]=undoCash;
+            if(undoCash[2]===undefined)delete t.player.bag[id];return}
+          close();game.deliver(id,sell);
+          notify((sell?'已售出':'已购入')+name+' · 余额 '+t.player.cash+' 枚',1800);
+       };
+       const row=el('div','','flex');
+       button('买 '+name+' · '+price+' 枚 × '+h.bag[id],()=>complete(false),'',row).disabled=!h.bag[id]||price>t.player.cash;
+       if(t.player.bag[id])button('卖 '+Math.floor(price*.55)+' 枚',()=>complete(true),'',row);
+    }
+    button('离开建筑',()=>{close();game.leave();});
 }
 function toLot(i){
-    game.jump(door(i));game.faceDoor(i);close();save();notify(style(app.t.shops[i],i)===1?'在门口按 E 或点进店':'已到门口');
+    game.jump(door(i));game.faceDoor(i);close();save();notify('到达门口，按 E 或点进入');
 }
 function testDrive(i=0){close();game.beach(i);cameraHint();save();notify('靠近车辆按 E 或点驾驶，空格刹车');}
 
 function form(k,i=-1,seed={}){
     const self=k==='avatar',npc=k==='npc'||self,shop=k==='shop',list=npc?'people':shop?'shops':'props';
     let fresh=i<0;
-    const item=self?(app.t.avatar??{name:'玩家',color:8,ink:9,hair:0}):fresh?npc?{name:'新邻居',job:'旅行者',trait:'开朗',line:'很高兴在海边遇到你。',color:1,ink:6,hair:0,bond:0,log:[]}:{kind:0,color:0,...game.place()}:app.t[list][i];
-    const d={...item,...seed};
+    const item=self?(app.t.avatar??starter):fresh?npc?{name:'新邻居',job:'旅行者',trait:'开朗',line:'很高兴在海边遇到你。',color:1,ink:6,hair:0,bond:0,log:[]}:{kind:0,color:0,...game.place()}:app.t[list][i];
+    const d=structuredClone({...item,...seed});
+    if(npc&&fresh&&!self&&d.dna?.sex==null){
+       const men=app.t.people.filter(p=>p.dna?.sex===1).length;
+       d.dna={...d.dna,sex:+(men<Math.round((app.t.people.length+1)/3))};
+    }
     open(self?'玩家造型':(fresh?'新增':'编辑')+(npc?'居民':shop?'建筑':'道具'),fresh?create:shop?mapPanel:npc?()=>talk(i):propList);
     const profile=npc?studio(app,d,self?-1:fresh?app.t.people.length:i,main):main;
     if(self){
@@ -331,16 +572,48 @@ function form(k,i=-1,seed={}){
         return;
     }
     const title=(npc||shop)?input('名称',d.name):null;
-    let kind,level,job,trait,line;
+    let kind,level,themeSelect,job,trait,line,model,service,interior;
     if(npc){
         job=input('职业',d.job,24);trait=input('性格',d.trait,120);line=input('见面台词',d.line,100);
         for(const n of [title,job,trait,line])profile.append(n.parentElement);
     }else{
-        kind=choice('类型',shop?shops:objects,d.kind);
+        const query=input(shop?'查找建筑模型':'查找物品或街饰','',30);
+        query.placeholder=shop?'例如  欧陆、旅舍、观测塔':'例如  街灯、蒸锅、机械';
+        const type=choice(shop?'题材':'素材分类',shop?['所有题材',...families]:['全部物件','日常物品','街道装饰',...groups.map(g=>g.name)],0);
+        if(shop)model=choice('建筑模型 · '+blueprints.length,[],0);
+        kind=choice('类型',shop?shops:[],d.kind);
+        const picker=shop?model:kind;
+        function filter(){
+            const match=query.value.trim().toLowerCase(),cat=+type.value,old=picker.value||String(shop?d.model??-1:d.kind);
+            picker.replaceChildren();
+            if(shop)picker.add(new Option('沿用基础风格','-1'));
+            (shop?blueprints:objects).forEach((v,j)=>{
+                const group=Math.floor((j-36)/6),label=shop?families[v.f]+' · '+v.name:(j<36?'基础':groups[group].name)+' · '+v;
+                if(cat&&(shop?cat!==v.f+1:cat===1?j>=decorStart:cat===2?j<decorStart:cat-3!==group))return;
+                if(label.toLowerCase().includes(match))picker.add(new Option(label,j));
+            });
+            picker.value=old;
+            if(picker.selectedIndex<0)picker.selectedIndex=shop?0:-1;
+            if(!shop&&picker.selectedIndex<0)picker.add(new Option('请选择匹配的物件','',true,true),0);
+        }
+        query.oninput=type.onchange=filter;filter();
         if(shop){
+            themeSelect=choice('建筑风格',architecture,d.theme??0);
+            interior=choice('室内布局',['自动识别',...roomTypes.map(r=>r.label)],roomTypes.findIndex(r=>r.key===d.interior)+1);
+            const hint=el('small','');
+            const preview=()=>{hint.textContent='自动识别为'+roomName({name:title.value,kind:+kind.value},app.t.lore)+'。布局不改变经营范围。'};
+            title.oninput=kind.onchange=preview;preview();
+            service=choice('经营范围',['跟随存档规则',...services.slice(1)],d.service||0);
+            el('small','只有开启交易模拟后才会营业。选择「仅交谈」可让这栋楼始终不出售商品。');
+            el('small',sizes[i].join(' × ')+' 米 · 每层 3.04 米');
             level=choice('楼层',['1 层','2 层','3 层','4 层','5 层'],d.floors-1);
-            const [x,z]=plots[i];
-            button('前往门口',()=>{game.jump({x,z:z+(z>0?-7:7)});close();});
+            model.onchange=()=>{
+                const spec=blueprints[+model.value];if(!spec)return;
+                kind.value=String(spec.kind);themeSelect.value=String(spec.theme);level.value=String(spec.floors-1);
+                if(!app.t.lore)title.value=spec.name;preview();
+            };
+            el('small','切换模型会调整屋顶、立面与建议楼层，保留地块尺寸。世界书建筑保留原名。');
+            button('前往门口',()=>toLot(i));
         }else if(!fresh){
             button('移到我面前',()=>{Object.assign(d,game.place());notify('保存后将移动到面前');});
         }
@@ -350,17 +623,25 @@ function form(k,i=-1,seed={}){
     button(fresh?'确认创建':'保存修改',()=>{
         if(title){if(!title.value.trim())return notify('名称不能为空');d.name=title.value.trim().slice(0,16);}
         if(npc)Object.assign(d,{job:job.value.trim(),trait:trait.value.trim(),line:line.value.trim()});
+        else if(kind.value==='')return notify('请先选择物件');
         else d.kind=+kind.value;
-        if(shop)d.floors=+level.value+1;
-        if(fresh&&app.t[list].length>=(npc?60:100))return notify('已达到本版容量上限');
-        if(!edit(t=>{if(fresh)t[list].push(d);else t[list][i]=d;}))return;
+        if(shop){
+            if(+interior.value)d.interior=roomTypes[+interior.value-1].key;else delete d.interior;
+            d.service=+service.value;d.floors=+level.value+1;d.theme=+themeSelect.value;
+            if(+model.value<0)delete d.model;else d.model=+model.value;
+        }
+        if(fresh&&app.t[list].length>=(npc?60:500))return notify('已达到本版容量上限');
+        if(!edit(t=>{
+            if(fresh)t[list].push(d);else t[list][i]=d;
+            if(npc&&!fresh&&item.name!==d.name&&t.story)for(const c of t.story.cards)c.who=c.who.map(n=>n===item.name?d.name:n);
+        }))return;
         if(fresh&&npc)Object.assign(game.crowd.at(-1),game.place(),{rest:8,goal:activity(app.t,app.t.people.length-1).loc});
         close();notify('已保存 · '+(d.name||objects[d.kind]));
     },'primary');
-    if(!npc&&!shop&&d.kind===0&&!fresh)button('坐在这里',()=>{close();game.sit(i);notify('已坐下，移动即可起身');});
+    if(!npc&&!shop&&seat(d.kind)&&!fresh)button('坐在这里',()=>{close();game.sit(i);notify('已坐下，移动即可起身');});
     if(!fresh&&!shop)button(npc?'移出小镇':'移除道具',()=>{
         if(npc&&app.t.people.length===1)return notify('至少保留一位居民');
-        if(edit(t=>t[list].splice(i,1),npc)){close();notify('已移除，可在设置中撤销');}
+        if(edit(t=>{t[list].splice(i,1);if(npc)unbindPerson(t,i);if(npc&&t.story)for(const c of t.story.cards)c.who=c.who.filter(n=>n!==item.name);},npc)){close();notify('已移除，可在设置中撤销');}
     });
 }
 function propList(){
@@ -373,7 +654,7 @@ function nearestShop(){
     plots.forEach(([x,z],i)=>{const a=dist(app.t.player,{x,z});if(a<d){d=a;index=i;}});return index;
 }
 function parseIdea(s,obj={}){
-    const typed=obj.type;
+    const typed=obj.type,hints=identityHint(s),theme=themeHint(s);
     const num=(v,n)=>Number.isInteger(v)&&v>=0&&v<n?v:undefined;
     const pick=(a,txt)=>{const j=a.findIndex(v=>txt.includes(v));return j<0?undefined:j;};
     const colorWords=['红','绿','黄','蓝','粉','草绿','棕','米色','白','黑','紫','天蓝'];
@@ -385,105 +666,195 @@ function parseIdea(s,obj={}){
     const d={};if(color!==undefined)d.color=color;
     const text=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
     const name=text(obj.name,16)||s.match(/(?:名叫|叫做|叫|名为|取名)[「“]?([\u4e00-\u9fa5a-zA-Z]{1,8})/)?.[1];
-    if(typed==='npc'||(!typed&&(/居民|邻居|人物|女孩|男孩|店主|NPC|发型|发的|画家/i.test(s)||app.t.people.some(p=>s.includes(p.name)))) ){
+    const pattern=num(obj.model,blueprints.length)??blueprints.findIndex(v=>paintText.includes(v.name));
+    const asset=objects.reduce((best,name,j)=>paintText.includes(name)&&name.length>(objects[best]?.length||0)?j:best,undefined);
+    const placing=asset!==undefined&&/放置|摆放|放一|摆一|添加道具/.test(s);
+    if(typed==='npc'||(!typed&&pattern<0&&!placing&&(Object.keys(hints).length||/居民|邻居|人物|女孩|男孩|店主|NPC|发型|发的|画家|武士|巫女|骑士|法师|剑客|公主|侠客|修士/i.test(s)||app.t.people.some(p=>s.includes(p.name)))) ){
         if(name)d.name=name;
         for(const [key,n] of [['job',24],['trait',120],['line',100]]){const val=text(obj[key],n);if(val)d[key]=val;}
         const j=app.t.people.findIndex(p=>p.name&&s.includes(p.name));
         const old=app.t.people[j];
         if(!d.job)d.job=s.match(/画家|作家|医生|教师|老师|摄影师|歌手|咖啡师|店主|渔夫|厨师/)?.[0]||old?.job||'旅行者';
-        const look=num(obj.look,looks.length)??pick(looks,s);
+        const custom={...designParams(obj.dna),...hints};
+        const look=pick(looks,s)??(theme?themeLook(theme,s,custom.sex??old?.dna?.sex,app.t.people.length):num(obj.look,looks.length));
         if(look!==undefined){d.look=look;d.dna={...old?.dna};for(const k of ['collar','pattern','bottom','arm'])delete d.dna[k];}
-        const cut=pick(cuts,s)??num(obj.hair,cuts.length)??pick(styles,s);
+        const cut=pick(cuts.slice(20),s)!=null?20+pick(cuts.slice(20),s):pick(baseNames,s)??num(obj.hair,cuts.length)??pick(styles,s)??(!old&&custom.sex?5:undefined);
         if(cut!==undefined){d.hair=cut%5;d.dna={...(d.dna??old?.dna),cut};}else d.hair=old?.hair??0;
+        
+        if(Object.keys(custom).length)d.dna={...(d.dna??old?.dna),...custom};
         d.ink=num(obj.ink,12)??(hairTone?(hairTone[1]==='银'?8:shade(hairTone[1])):old?.ink)??9;
         return form('npc',j,d);
     }
-    const a=pick(objects,s);
-    if(typed==='prop'||(!typed&&a!==undefined)){d.kind=num(obj.kind,6)??a??0;return form('prop',-1,d);}
+    const a=asset;
+    if(typed==='prop'||(!typed&&pattern<0&&a!==undefined)){d.kind=num(obj.kind,objects.length)??a??0;return form('prop',-1,d);}
     const b=pick(shops,paintText),level=s.match(/([1-5一二三四五])\s*层/);
-    if(typed==='shop'||b!==undefined||level||/建筑|房子|小楼/.test(s)){
+    if(typed==='shop'||pattern>=0||b!==undefined||level||/建筑|房子|小楼/.test(s)){
         const index=app.t.shops.findIndex(v=>v.name&&s.includes(v.name));
         const j=index>=0?index:num(obj.index,plots.length)??nearestShop();
-        let kind=num(obj.kind,8)??b;if(kind!==undefined)d.kind=kind;
-        if(name)d.name=name;else if(kind!==undefined&&kind!==app.t.shops[j].kind)d.name='海风'+shops[kind];
+        const spec=blueprints[pattern];
+        if(spec)Object.assign(d,{model:pattern,theme:spec.theme,floors:spec.floors,name:app.t.lore?app.t.shops[j].name:spec.name});
+        let kind=num(obj.kind,8)??spec?.kind??b;if(kind!==undefined)d.kind=kind;
+        if(name)d.name=name;else if(!spec&&kind!==undefined&&kind!==app.t.shops[j].kind)d.name='海风'+shops[kind];
         const f=num(obj.floors,6)|| (level&&(+level[1]||'一二三四五'.indexOf(level[1])+1));
-        if(f)d.floors=f;
+        if(f)d.floors=f;if(theme&&!spec)d.theme=theme;
         return form('shop',j,d);
     }
     throw Error('未识别，请试试下方示例');
 }
 function create(){
     open('造物工坊');
+    el('h3','素材库');
+    el('small',blueprints.length+' 款建筑 · '+decorStart+' 件物品 · '+decorNames.length+' 种街饰');
+    const shelf=el('div','','grid');
+    button('建筑模型库',()=>catalog('shop'),'',shelf);
+    button('日常物品库',()=>catalog('prop'),'',shelf);
+    button('街道装饰库',()=>catalog('decor'),'',shelf);
     const actions=[['本地解析',s=>{try{parseIdea(s);}catch(e){notify(e.message);}},'primary']];
     if(bridge)actions.push(['AI 设计',(s,b)=>ask(b,
-        '你是小镇编辑器。只返回单个JSON对象，未知字段省略。type为npc(居民),shop(修改建筑),prop(放置道具)。color及发色ink均为以下从0开始的整数索引：'+paint.join('/')+'。居民可给name,job,trait,line(一句见面台词),hair(序号:'+cuts.join('/')+')，look(序号:'+looks.join('/')+')。建筑给name, floors(1-5),kind(序号:'+shops.join('/')+'),指定建筑可给index。道具给kind(序号:'+objects.join('/')+')。不要输出代码。',
+        '你是小镇编辑器。只返回单个JSON对象，未知字段省略。type为npc(居民),shop(修改建筑),prop(放置道具)。color及发色ink均为以下从0开始的整数索引：'+paint.join('/')+'。居民可给name,job,trait,line(一句见面台词),hair(序号:'+baseNames.join('/')+'，可加20/40/60/80表示发束变体'+')，look(序号:'+looks.join('/')+')。建筑给name, floors(1-5),kind(序号:'+shops.join('/')+'),指定建筑可给index。建筑造型可给model(从0开始的序号:'+blueprints.map(v=>v.name).join('/')+')。道具给kind(序号:'+objects.join('/')+')。不要输出代码。'+designHelp,
         JSON.stringify({request:s,shops:app.t.shops.map(p=>p.name),nearest:nearestShop()}),
         r=>{const data=JSON.parse(r.slice(r.indexOf('{'),r.lastIndexOf('}')+1));if(!['npc','shop','prop'].includes(data.type))throw Error();parseIdea(s,data);}), 'gold']);
     const box=promptBox('例如：把蓝湾咖啡改成三层花店',actions);
     el('small',bridge?'本地解析识别关键词。AI 设计将请求和店名列表发给酒馆当前模型。确认后才会保存。':'本地解析识别关键词。装入酒馆后可使用 AI 设计。');
-    for(const demo of ['放一张红色长椅','新增银发的画家，叫林夕','把蓝湾咖啡改成三层花店'])button(demo,()=>{box.value=demo;box.focus();});
+    for(const demo of ['新增男性狼兽人，欧洲骑士，叫寒锋','新增银发猫娘，和风巫女，叫小铃','把潮汐书屋改成三层哥特建筑','放一台饮料机','放一张红色长椅','新增银发的画家，叫林夕','把蓝湾咖啡改成三层花店'])button(demo,()=>{box.value=demo;box.focus();});
     el('h3','手动编辑');
     const g=el('div','','grid');
     button('玩家造型',()=>form('avatar'),'gold',g);button('新增居民',()=>form('npc'),'',g);button('放置道具',()=>form('prop'),'',g);
-    button('编辑所有建筑',()=>{open('建筑改造',create);app.t.shops.forEach((b,i)=>row(b.name,shops[b.kind],b.color,()=>form('shop',i)));},'',g);
+    button('编辑所有建筑',()=>{open('建筑改造',create);buildings(true);},'',g);
     button('改造附近建筑',()=>form('shop',nearestShop()),'',g);button('道具清单',propList,'',g);
     if(bridge?.card()){
         button('从当前角色卡创建居民',()=>{
-            const c=bridge.card();if(c)form('npc',-1,{name:c.name.slice(0,16),trait:c.trait,line:c.line});
+            const c=bridge.card();if(c)form('npc',-1,{name:c.name.slice(0,16),trait:c.trait,line:c.line,dna:identityHint(c.trait)});
         });
         el('small','仅在本地复制名称、性格与开场白节选，不修改原卡。');
     }
+}
+function catalog(tab){
+    const shop=tab==='shop',street=tab==='decor';
+    open(shop?'建筑模型库':street?'街道装饰库':'日常物品库',create);
+    const target=shop?choice('应用到地块',app.t.shops.map((h,i)=>(i+1)+' · '+h.name),nearestShop()):null;
+    const search=input('搜索名称或分类','',32);
+    const scope=shop?families:groups.slice(street?30:0,street?48:30).map(g=>g.name);
+    const cat=choice('筛选',['全部',...(!shop&&!street?['基础']:[]),...scope],0);
+    const count=el('small'),list=el('div','','asset-list models');
+    gallery=previews(main,shop);
+    function draw(){
+        gallery.clear();list.replaceChildren();
+        let total=0;
+        (shop?blueprints:objects).forEach((v,i)=>{
+            if(!shop&&street!==(i>=decorStart))return;
+            const group=shop?families[v.f]:i<36?'基础':groups[Math.floor((i-36)/6)].name;
+            const title=shop?v.name:v,sub=group+(shop?' · '+v.floors+' 层':'');
+            if(+cat.value&&group!==cat.selectedOptions[0].text)return;
+            if(!(group+title).includes(search.value.trim()))return;
+            total++;
+            const card=row(title,sub,i%12,()=>{
+                if(!shop)return form('prop',-1,{kind:i});
+                const lot=+target.value;
+                form('shop',lot,{kind:v.kind,model:i,theme:v.theme,floors:v.floors,name:app.t.lore?app.t.shops[lot].name:title});
+            },list);
+            gallery.add(card,i);
+        });
+        count.textContent='共 '+total+' 款 · 选择后可编辑，确认才保存';
+    }
+    search.oninput=cat.onchange=draw;draw();
+}
+function buildings(editing=false){
+    const search=input('查找建筑','',36);search.placeholder='名称、编号、风格或街区';
+    const filter=choice('街区',['全城',...quarters.map(q=>q[2])],0);
+    const list=el('div','','asset-list destinations');
+    function draw(){
+        list.replaceChildren();
+        app.t.shops.forEach((b,i)=>{
+            const q=Math.floor(i/18),desc=quarters[q][2]+' · '+(blueprints[b.model]?families[blueprints[b.model].f]:architecture[district(b,i,app.t.lore?.name)])+' · '+roomName(b,app.t.lore)+' · '+b.floors+' 层'+(app.t.market.enabled?' · '+services[serviceOf(app.t,i)]:'');
+            if(+filter.value&&+filter.value!==q+1)return;
+            const term=search.value.trim();
+            if(term&&!(String(i+1)===term||(b.name+desc).includes(term)))return;
+            row((i+1)+' · '+b.name,desc,b.color,()=>editing?form('shop',i):toLot(i),list);
+        });
+        if(!list.childElementCount)el('p','没有匹配的建筑','',list);
+    }
+    search.oninput=filter.onchange=draw;draw();
 }
 function chart(c,crowd,yaw,mini){
     const g=c.getContext('2d'),w=c.width,h=c.height,u=w/(mini?65:span),x0=mini?app.t.player.x:0,z0=mini?app.t.player.z:0;
     g.setTransform(u,0,0,u,w/2-u*x0,h/2-u*z0);
     const rect=(x,z,a,b,col)=>{g.fillStyle=col;g.fillRect(x-a/2,z-b/2,a,b);};
-    rect(0,0,300,300,'#82d5d7');
+    rect(x0,z0,span+80,span+80,'#82d5d7');
     const offsets=mini?[-span,0,span]:[0];
     for(const dx of offsets)for(const dz of offsets){
         if(Math.abs(x0-dx)>half+33||Math.abs(z0-dz)>half+33)continue;
         g.save();g.translate(dx,dz);
-        rect(0,8.2,span+.07,68.8,'#dfd9bf');
-        for(const i of [-19.35,0,20,39.5])rect(0,i,span+.05,i===-19.35?6:4.9,'#fffdf5');
-        for(const i of [...bridges,half])rect(i,0,i===0?7.72:3.76,span+.07,'#fffdf5');
-        plots.forEach(([x,z],i)=>{rect(x,z,10,10.6,colors[app.t.shops[i].color]);if(!mini){g.font='bold 2.8px sans-serif';g.textAlign='center';g.fillStyle='#153740';g.fillText(i+1,x,z+1);}});
+        for(const [qx,qz] of quarters){
+            if(mini&&(Math.abs(x0-dx-qx)>82||Math.abs(z0-dz-qz)>82))continue;
+            rect(qx,qz+8.2,96.07,68.8,'#dfd9bf');
+            for(const i of [-19.35,0,20,39.5])rect(qx,qz+i,96.05,i===-19.35?6:4.9,'#fffdf5');
+            for(const i of [...bridges,48])rect(qx+i,qz,i===0?7.72:3.76,96.07,'#fffdf5');
+        }
+        for(const a of parks){
+            const {dx:x,dz:z}=a;
+            rect(x+a.x,z+a.z,a.r-a.l,16,a.tint);
+            rect(x+(a.west+a.east)/2,z+a.z,a.east-a.west,5.7,'#fffdf5');
+            g.fillStyle='#176356';g.beginPath();g.arc(a.monument.x,a.monument.z,mini?1.7:2.7,0,Math.PI*2);g.fill();
+        }
+        plots.forEach(([x,z],i)=>{
+            if(mini&&(Math.abs(x0-dx-x)>40||Math.abs(z0-dz-z)>40))return;
+            rect(x,z,...sizes[i],colors[app.t.shops[i].color]);
+        });
+        if(!mini)for(const [x,z,title] of quarters){
+            g.fillStyle='#103947';g.font='bold 7px sans-serif';g.textAlign='center';
+            g.fillText(title,x,z-34);
+        }
         for(let n of crowd){g.beginPath();g.arc(n.x,n.z,mini?.57:.47,0,7);g.fillStyle='#427772';g.fill();}
         for(const car of app.t.cars||[]){g.save();g.translate(car.x,car.z);g.rotate(-car.r);rect(0,0,1.96,3.8,'#14303e');rect(0,0,1.29,3.04,'#ff9943');g.restore();}
         g.restore();
     }
-    g.translate(app.t.player.x,app.t.player.z);g.rotate(-yaw);g.beginPath();g.moveTo(0,-3);g.lineTo(-2,2);g.lineTo(0,1.3);g.lineTo(2,2);g.closePath();g.lineWidth=.6;g.strokeStyle='white';g.stroke();g.fillStyle='#164057';g.fill();
+    g.translate(app.t.player.x,app.t.player.z);if(!mini)g.scale(2.4,2.4);g.rotate(-yaw);g.beginPath();g.moveTo(0,-3);g.lineTo(-2,2);g.lineTo(0,1.3);g.lineTo(2,2);g.closePath();g.lineWidth=.6;g.strokeStyle='white';g.stroke();g.fillStyle='#164057';g.fill();
 }
 function mapPanel(){
-    open('街区地图');
+    open('街区地图 · '+plots.length+' 栋');el('small',quarters[borough(app.t.player.x,app.t.player.z)][2]+' · 288 × 288 米 · 循环 '+(app.t.region||[0,0]).join(' / ')+' · 跨区变化，原路返回可复现');
     const m=el('canvas');m.id='streets';m.width=640;m.height=640;
     chart(m,game.crowd,game.yaw,false);
+    const visit=a=>{game.visit(a);close();save();notify(a.area+' · '+a.name+'，靠近长椅可坐下')};
     m.onclick=e=>{
         const r=m.getBoundingClientRect();const x=((e.clientX-r.left)/r.width-.5)*span,z=((e.clientY-r.top)/r.height-.5)*span*m.height/m.width;
+        const lot=plots.findIndex(([a,b],i)=>Math.abs(x-a)<=sizes[i][0]/2+1&&Math.abs(z-b)<=sizes[i][1]/2+1);
+        if(lot!==-1)return toLot(lot);
+        const match=parks.find(a=>dist(a.monument,{x,z})<4.7);
+        if(match)return visit(match);
         if(!land(x,z,.29))return notify('请选陆地或桥面');
         game.jump({x,z});close();
     };
-    el('p','街区首尾相连，东西沿海岸环行，南北沿桥过海。点地图前往，橙色是车辆。');
+    el('p','点地图前往。绿色圆点是滨水广场，橙色是车辆。');
+    const options=el('details','','book-info');el('summary','滨水漫游 · 8 个去处','',options);
+    for(const a of parks)button(a.area+' · '+a.name,()=>visit(a),'',options);
     const cafes=app.t.shops.flatMap((h,i)=>style(h,i)===1?[i]:[]);
-    for(const i of cafes)button('咖啡馆 · '+app.t.shops[i].name+' 门口',()=>toLot(i),'gold');
-    if(!cafes.length)button('海滨咖啡馆 · 临时体验',()=>{game.jump(door(1));close();game.enter(1);},'gold');
+    for(const i of cafes.slice(0,1))button('咖啡馆 · '+app.t.shops[i].name+' 门口',()=>toLot(i),'gold');
+    
+    el('h3','前往建筑');
+    buildings();
     el('h3','前往车辆');for(const [i,name] of types.entries())button(name,()=>testDrive(i));
     button('三辆车归位并前往海滨',()=>{
         if(!edit(t=>{delete t.cars;}))return;
         testDrive();notify('车辆已归位，按 E 上车。可在设置中撤销归位');
-    },'primary');
-    el('h3','前往建筑');
+    });
     if(app.t.lore){
         for(const pin of app.t.lore.pins)button('前往 · '+pin.name,()=>{game.jump(pin);close();});
         for(const v of [...app.t.lore.rooms,...app.t.lore.events])el('small',v.name+' · '+v.at);
     }
-    app.t.shops.forEach((b,i)=>row((i+1)+' · '+b.name,(app.t.lore?'世界书建筑':shops[b.kind])+' · '+b.floors+' 层',b.color,()=>toLot(i)));
 }
 function settings(){
     open('存档与设置');
     button('世界书 · 自动识别与转换',library,'gold');
+    button('任务与剧情',journal);
     el('p',key!==baseKey?'独立存档 · '+app.t.lore?.name:'默认小镇 · 世界书转换后另存');
+    if(bridge&&store.getItem(legacyKey))button('恢复旧版共用小镇副本',()=>{
+        if(sceneScope!==scopeId())return notify('聊天已切换，请重新打开小镇');
+        if(!confirm('用升级前的共用存档替换本聊天的默认小镇？世界书场景不会被替换。'))return;
+        try{switchScene(baseKey,validate(JSON.parse(store.getItem(legacyKey))),true);}catch{notify('无法恢复旧档');}
+    });
     if(badSave)el('p','旧存档无法读取，自动保存已暂停。请导入有效的世界卡或重建。');
-    if(bridge&&!badSave)pulseSettings();
+    button('可选交易与消费',ledger);if(bridge&&!badSave)pulseSettings();
     const mode=choice('漫游镜头',['固定斜俯视 · 跟随人物','自由视角 · 拖动旋转'],app.over?0:1);
     mode.onchange=()=>{game.view(mode.value==='0');saveCamera();};
     const cut=choice('交谈镜头',['自动切到正面近景','保持漫游视角'],app.autoCamera?0:1);
@@ -507,7 +878,7 @@ function settings(){
         undo.push(JSON.stringify(app.t));if(undo.length>15)undo.shift();app.t=createTown();badSave=false;loadPulse(true);game.build(true);save();close();notify('已重建小镇');
     });
     el('p','点地面走路，自由视角可拖动转向，走近按 E 互动，开车按空格刹车，街区可直达车辆和咖啡馆。左上时间可暂停或加速。');
-    el('small','潮汐镇  0.6.0   /   '+(bridge?'SillyTavern':'浏览器试玩'));
+    el('small','潮汐镇  1.3.0   /   '+(bridge?'SillyTavern':'浏览器试玩'));
 }
 $('#import').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -524,33 +895,35 @@ function interact(){
     const a=game.actions();
     if(a?.run)return a.run();
     if(a?.kind==='order')return order(a.index);
-    notify('靠近居民、车辆或店门互动');
+    notify('靠近居民、车辆、长椅或店门互动');
 }
 function hud(crowd,yaw,over){
     chart($('#radar canvas'),crowd,yaw,true);
     const t=app.t,h=Math.floor(t.time/60),p=t.player;
     $('.brand strong').textContent=app.t.lore?'世界书':'潮汐镇';
-    $('#district').textContent=app.t.lore?('居民 '+app.t.people.length+' · '+app.t.lore.placed+' 地点'):over?'斜俯视跟随':p.z< -16?'海岸步道':Math.abs(p.x)<7?'灯塔大道':p.z>15?'向阳街':'青柠街';
+    $('#district').textContent=app.t.lore?('居民 '+app.t.people.length+' · '+app.t.lore.placed+' 地点'):over?quarters[borough(p.x,p.z)][2]+' · 俯视':quarters[borough(p.x,p.z)][2];
     const pad=n=>String(n).padStart(2,'0');
     $('#time').textContent=pad(h)+':'+pad(Math.floor(t.time%60));
     const sun=h>=6&&h<18?'sun':'moon';
     if($('#clock i').dataset.icon!==sun){$('#clock i').innerHTML=icon(sun);$('#clock i').dataset.icon=sun;}
-    const met=t.people.filter(v=>v.bond>0).length;
+    const met=t.story?.cards.filter(c=>c.state==='进行中').length||0;
     if($('#goal').dataset.count!==String(met)){
         $('#goal').dataset.count=met;
-        $('#goal').innerHTML=icon('star')+(met<3?'认识邻居 <b>'+met+' / 3</b>':'已结识 <b>'+met+' 人</b>');
+        $('#goal').innerHTML=icon('star')+'任务与剧情'+(met?' <b>'+met+'</b>':'');
     }
     const a=game.actions();
     $('#meet').hidden=!a||app.panel;
     if(a)$('#meet').textContent=a.name;
     $('#harbor').hidden=app.panel;
-    $('#harbor').textContent=game.inside?'离店 · '+(t.drink||'返回街道'):game.driving?Math.round(Math.abs(game.speed)*3.6)+' km/h · 刹车':'海滨试驾';
+    $('#harbor').textContent=game.inside?'离开 · '+(t.drink||'返回街道'):game.driving?Math.round(Math.abs(game.speed)*3.6)+' km/h · 刹车':'海滨试驾';
     if(game.inside)$('#district').textContent=t.shops[t.indoor].name;
-    if(game.driving)$('#district').textContent=water(p.z)?'跨海大桥':'环岛公路';
+    if(game.driving)$('#district').textContent=water(p.z)?'跨海大桥':quarters[borough(p.x,p.z)][2]+' · 环岛公路';
+    const plaza=terrace(p.x,p.z);
+    if(!game.inside&&plaza)$('#district').textContent=landmark(p.x,p.z)?.name||plaza.area+' · 滨水支路';
     $('#tips').innerHTML=game.driving?'<b>W S</b> 前后　<b>A D</b> 转向　<b>空格</b> 刹车':game.inside?'<b>WASD</b> 走动　<b>E</b> 互动':app.over?'<b>WASD</b> 移动　滚轮缩放　<b>E</b> 互动':'<b>WASD</b> 移动　拖动转向　<b>E</b> 互动';
 }
 on('#harbor',()=>{if(game.inside)game.leave();else if(game.driving)game.stop();else testDrive();});
-on('#meet',interact);on('#goal',directory);on('#walk',()=>{close();notify(app.over?'点地面走路 · 点居民走近交谈':'点击地面走路 · 拖动画面转向');});
+on('#meet',interact);on('#goal',journal);on('#bag',()=>inventory());on('#walk',()=>{close();notify(app.over?'点地面走路 · 点居民走近交谈':'点击地面走路 · 拖动画面转向');});
 on('#shut',close);on('#settings',settings);on('#map',mapPanel);on('#radar',mapPanel);on('#create',create);on('#people',directory);
 on('#cam',()=>{if(game.driving||game.inside)return notify('回到街上后可切换漫游镜头');if(app.panel)close();game.view();saveCamera();notify(app.over?'固定斜俯视 · 跟随人物':'自由视角 · 拖动转向');});
 on('#clock',()=>{app.speed=app.speed===1?4:app.speed===4?0:1;$('#rate').textContent=app.speed?app.speed+'×':'暂停';});
@@ -559,16 +932,17 @@ if(!bridge)$('#exit').hidden=true;
 window.addEventListener('keydown',e=>{if(e.key==='Escape'){if(app.panel)close();else bridge?.close();}});
 // Book previews never edit the source or overwrite the base town.
 const scopeId=()=>bridge?.scope?.()||'file';
-let sceneScope=scopeId();
+let sceneScope=initialScope;
 const pointer=()=> 'tide.active.'+scopeId();
 const slot=name=>'tide.scene.'+JSON.stringify([scopeId(),name]);
 let draft=null,loading=0,running=false,selectedBook=null;
 function switchScene(next,t,reset=false){
+    if(sceneScope!==scopeId())throw Error('聊天已切换，请重新打开小镇');
     const checked=validate(t);
     if(!badSave)store.setItem(key,JSON.stringify(validate(app.t)));
     store.setItem(next,JSON.stringify(checked));
     store.setItem(pointer(),next===baseKey?'':next);
-    key=next;sceneScope=scopeId();app.t=checked;badSave=false;near=-1;undo.length=0;
+    key=next;includeTavern=false;sceneScope=scopeId();app.t=checked;badSave=false;near=-1;undo.length=0;
     loadPulse(reset);
     game.build(true);close();notify('已进入 '+(checked.lore?.name||'默认小镇'));
 }
@@ -656,6 +1030,17 @@ async function preview(){
         const v=el('div','','',card);el('b',String(n),'',v);el('small',t,'',v);
     }
     const output=available?materialize(g):null;
+    if(g.background?.length)detail('可供剧情参考的背景摘录 · '+g.background.length,g.background);
+    if(app.t.lore?.name===g.name&&(g.background?.length||g.tasks.length||g.events.length)){
+        button('只更新剧情资料，保留游玩进度',()=>{
+            if(cur.scope!==scopeId()||cur.scope!==sceneScope||app.t.lore?.name!==g.name)return notify('场景已切换，请重新打开');
+            if(!confirm('从同名世界书替换背景摘录及任务、事件索引？当前居民、地点、对话和剧情进度都会保留。'))return;
+            const old=app.t.lore;
+            app.t.lore={...old,background:g.background||[],tasks:g.tasks.slice(0,300),events:g.events.slice(0,100)};
+            if(!save()){app.t.lore=old;return notify('保存失败，已保留原资料');}
+            journal();notify('剧情资料已更新');
+        },'gold');
+    }
     el('p',output?'场景可放入 '+Math.min(60,s.people)+' 位居民、'+(output.lore.placed-output.lore.pins.length)+' 栋建筑、'+output.lore.pins.length+' 处地标。未指定的外观和位置按模板安排。':'没有识别到可创建的居民或地点。');
     if(!s.people&&s.sites)el('small','没有居民档案，场景中会保留一位系统向导。');
     if(output&&(s.people>60||output.lore.placed<s.sites))el('p','超出本版容量的条目只在预览里展示。');
@@ -693,7 +1078,7 @@ async function preview(){
         run.title='关闭窗口将停止后续批次';
     }
     if(g.people.some(p=>p.nested))el('small','另有 '+g.people.filter(p=>p.nested).length+' 位居民关联了条目中的嵌套档案，已按姓名合并。');
-    if(s.people)detail('居民与常去地点',g.people.map(p=>[p.name,p.job,p.trait||p.mood,p.sites.join('、'),p.ai?'AI 外观':'',p.refs.map(id=>'#'+id).join(' ')].filter(Boolean).join(' · ')));
+    if(s.people)detail('居民与常去地点',g.people.map((p,i)=>[p.name,output?.people[i]?.dna?.sex==null?'':output.people[i].dna.sex?'男':'女',races[p.dna?.race],p.job,p.trait||p.mood,p.sites.join('、'),p.ai?'AI 外观':'',p.refs.map(id=>'#'+id).join(' ')].filter(Boolean).join(' · ')));
     if(s.sites)detail('地点与内部区域',g.places.map(p=>p.name+' · '+p.refs.map(id=>'#'+id).join(' ')).concat(g.rooms.map(r=>r.at+' › '+r.name)));
     if(s.links)detail('人物关系',g.links.map(l=>l.who.join('、')+' · '+l.type));
     if(s.tasks+s.events)detail('任务和事件 · 只读',g.tasks.concat(g.events).map(t=>'#'+t.id+' '+[t.who,t.name,t.at,t.condition].filter(Boolean).join(' · ')));
@@ -718,7 +1103,15 @@ try{
         const [scope,name]=JSON.parse(active.slice('tide.scene.'.length));
         if(scope===scopeId()&&active===slot(name))key=active;
     }
-    const data=store.getItem(key);if(data)app.t=validate(JSON.parse(data));
+    let data=store.getItem(key);
+    // Claim the previous account-wide save once, without deleting the original.
+    if(bridge&&key===baseKey&&!data&&store.getItem(legacyKey)&&!store.getItem('tide.legacy.owner')){
+        data=store.getItem(legacyKey);
+        validate(JSON.parse(data));
+        store.setItem(key,data);
+        store.setItem('tide.legacy.owner',sceneScope);
+    }
+    if(data)app.t=validate(JSON.parse(data));
 }catch{badSave=true;}
 loadPulse();
 try{

@@ -2,17 +2,20 @@
 // Only add the in-world encounter that the host cannot see.
 function quoted(value){
     // Quiet prompts pass through the host's macro expander. Treat dialogue as data.
-    return JSON.stringify(value).replaceAll('{','\\u007b').replaceAll('}','\\u007d');
+    return JSON.stringify(value??"").replaceAll('{','\\u007b').replaceAll('}','\\u007d');
 }
 export function encounter(player,turn){
     const {npc,location,activity,time,history,message}=turn;
     const lines=[
         '延续当前酒馆对话的剧情、世界设定、人物关系和文风。这一回合玩家正在与指定居民交谈。',
-        '根据已发生的情节和该居民知道的事情自然回应。下列街区资料仅作补充，已有剧情和人物设定优先。',
+        '根据已发生的情节和该居民知道的事情自然回应。人物设定沿用原作，镇内已有的后续进展优先于开场状态。',
         '当前交谈对象：'+quoted(npc.name)+'，玩家：'+quoted(player||'玩家'),
         '场景：'+quoted(location)+'，镇内时间：'+time+'，当前活动：'+quoted(activity),
         '身份：'+quoted(npc.job)+'，性格：'+quoted(npc.trait)+'，关系：'+quoted(npc.ties)+'，镇内好感：'+npc.bond+'/100',
     ];
+    if(turn.threads?.length)lines.push('此人知晓的镇内剧情，按状态区分目标和结果。正在进行的目标尚未达成，搁置不等于完成，不要重演已解决事件。'+quoted(turn.threads));
+    if(npc.inventory)lines.push('该居民的余额和部分物品（交易由游戏结算）'+quoted(npc.inventory));
+    if(npc.appearance)lines.push('当前造型（以原设定为准）'+quoted(npc.appearance));
     if(npc.line)lines.push('见面台词：'+quoted(npc.line));
     if(npc.status)lines.push('这位居民上次的近况（只作个人记忆，结合后续对话判断变化）：'+quoted(npc.status));
     if(history.length)lines.push('本次相遇前的镇内交谈片段（从早到晚）',

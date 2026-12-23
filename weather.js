@@ -1,3 +1,4 @@
+import {plazaShader} from './plazas.js';
 import * as T from './three.js';
 const noise=`
 float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -28,7 +29,13 @@ export function weather(world,renderer){
  float dz=min(min(q.y,abs(uv.y-39.5)),min(abs(uv.y-20.),abs(uv.y+19.35)));
  float rw=uv.y< -14.&&uv.y> -24.?3.:2.45;
  bool channel=uv.y< -26.2||uv.y>42.6;
- bool sea=channel&&dx>2.65&&q.x>4.65;
+ vec2 city=mod(wp.xz+144.,288.)-144.;
+ bool terrace=false,spur=false;
+ vec3 garden=vec3(.5);
+ if(channel){
+    ${plazaShader}
+ }
+ bool sea=channel&&!terrace&&!spur&&dx>2.65&&q.x>4.65;
  bool coast=(uv.y< -22.4||uv.y>42.1)&&!channel;
  bool road=(dz<rw||dx<1.88||q.x<3.86)&&!sea;
  vec3 albedo=vec3(.55,.484,.413);
@@ -42,6 +49,10 @@ export function weather(world,renderer){
     if(dz>rw&&abs(q.x-3.63)<.055)albedo=vec3(.91,.859,.674);
  }else if(!sea){
     vec2 grid=fract(uv*(coast?vec2(3.9,.45):vec2(1.25,1.25)));
+    if(terrace){
+        albedo=mix(garden,vec3(.8,.72,.61),.23+.23*step(.5,fract(uv.x*.5+uv.y*.5)));
+        grid=fract(uv*vec2(1.,2.));
+    }
     if(coast)albedo=vec3(.42,.215,.112);
     albedo*=.77+grit*.12+clouds*.13+.137*hash(floor(uv*1.25));
     albedo*=.7+.3*smoothstep(.0,.034,min(grid.x,grid.y));
@@ -67,8 +78,8 @@ export function weather(world,renderer){
  const ground=new T.Mesh(new T.PlaneGeometry(330,330),surface);ground.rotation.x=-Math.PI/2;ground.position.y=-.018;ground.receiveShadow=true;world.add(ground);
  const look=new T.Vector3();let dirty=true;
  function update(camera,t,d,dt,low,frame){
-   time.value+=dt;day.value=d;gold.value=Math.min(1,Math.max(0,1-Math.abs(d-.47)*2.1));
-   sunDir.value.set(t<720?1:-1,.08+.47*d,-.37).normalize();sky.position.copy(camera.position);
+   ground.position.x=camera.position.x;ground.position.z=camera.position.z;time.value+=dt;day.value=d;gold.value=Math.min(1,Math.max(0,1-Math.abs(d-.47)*2.1));
+   sunDir.value.set(t<720?1:-1,.08+.47*d,-.37).normalize();sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.985/82);
    if(!dirty&&frame%(low?9:4)!==0)return;
    dirty=false;mirror.copy(camera,false);look.set(0,0,-1).applyQuaternion(camera.quaternion);look.y*=-1;mirror.position.y*=-1;mirror.up.set(0,-1,0);mirror.lookAt(look.add(mirror.position));mirror.updateMatrixWorld();proj.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
    ground.visible=false;renderer.setRenderTarget(rt);renderer.render(world,mirror);renderer.setRenderTarget(null);ground.visible=true;

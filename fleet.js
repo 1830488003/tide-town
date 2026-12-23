@@ -1,6 +1,9 @@
+import {sizes} from './design.js';
 import * as T from './three.js';
 import {Batch} from './art.js';
-import {free,plots,clamp,dist,wrap,land,near} from './world.js';
+import {solid} from './plazas.js';
+import {cell} from './quarters.js';
+import {blocked,free,plots,clamp,dist,wrap,land,near} from './world.js';
 export const types=['海风跑车','海盐旅行车','日落小巴'];
 const starts=[[-29,-20.71,-Math.PI/2],[2.46,7,0],[26,21.5,Math.PI/2]];
 const specs=[[15,7,2.1],[12,5,1.9],[9,4,1.52]];
@@ -79,8 +82,8 @@ export function fleet(scene,app){
  function allowed(c){
   for(const m of [-1.17,0,1.17]){
     const x=wrap(c.x+m*Math.sin(c.r)),z=wrap(c.z+m*Math.cos(c.r)),q={x,z};
-    if(!land(x,z,1.04)||plots.some(([a,b])=>Math.abs(wrap(x-a))<6.13&&Math.abs(wrap(z-b))<6.36))return false;
-    if(obstacles.some(o=>dist(o,q)<.995)||app.t.props.some(o=>dist(o,q)<1.18))return false;
+    if(!land(x,z,1.04)||solid(x,z,1.04)||blocked(x,z,1.13,1.26))return false;
+    if(obstacles.some(o=>Math.hypot(cell(o.x-x),cell(o.z-z))<.995)||app.t.props.some(o=>dist(o,q)<1.18))return false;
     if(app.t.cars.some((o,j)=>j!==current&&[-1.1,0,1.1].some(a=>Math.hypot(wrap(x-o.x-a*Math.sin(o.r)),wrap(z-o.z-a*Math.cos(o.r)))<1.91)))return false;
   }
   return true;
@@ -113,7 +116,7 @@ export function fleet(scene,app){
    Object.assign(app.t.player,q);current=-1;speed=0;return true;
  }
  function walk(x,z){
-    return !obstacles.some(o=>Math.hypot(wrap(x-o.x),wrap(z-o.z))<.33)&&!app.t.cars.some(c=>{
+    return !obstacles.some(o=>Math.hypot(cell(x-o.x),cell(z-o.z))<.33)&&!app.t.cars.some(c=>{
         const a=wrap(x-c.x),b=wrap(z-c.z);
         return Math.abs(a*Math.cos(c.r)-b*Math.sin(c.r))<1.04&&Math.abs(a*Math.sin(c.r)+b*Math.cos(c.r))<2.14;
     });

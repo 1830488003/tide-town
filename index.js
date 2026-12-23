@@ -105,6 +105,17 @@ function install() {
         ask(systemPrompt,prompt,responseLength=380){
             return withModel(ctx=>ctx.generateRaw({systemPrompt,prompt,responseLength,trimNames:false}));
         },
+        story(system,prompt,responseLength,scope){
+            return withModel(async ctx=>{
+                if(!ctx.getCurrentChatId?.())throw Error('请先打开酒馆角色聊天');
+                const active=()=>f.isConnected&&current().scope===scope;
+                if(!active())throw Error('聊天已切换，请重新打开小镇');
+                const quietPrompt=[system,'以下是当前镇内存档资料。',prompt,'只输出所要求的 JSON。'].join('\n');
+                const result=await ctx.generateQuietPrompt({quietPrompt,skipWIAN:false,quietToLoud:true,responseLength,removeReasoning:true});
+                if(!active())throw Error('聊天已切换，请重新打开小镇');
+                return visibleReply(result);
+            });
+        },
         dialogue(turn,scope){
             return withModel(async ctx=>{
                 if(!ctx.generateQuietPrompt)throw Error('请刷新酒馆以加载上下文接口');
