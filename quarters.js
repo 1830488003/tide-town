@@ -6,7 +6,12 @@ export const cell=x=>x-96*Math.floor((x+48)/96);
 const grid=[1,2,3,4,0,5,6,7,8];
 export const borough=(x,z)=>grid[((Math.floor((z+144)/96)%3)+3)%3*3+((Math.floor((x+144)/96)%3)+3)%3];
 const original=[[-12,-10],[12,-10],[-12,10],[12,10],[-26,-10],[26,-10],[-26,10],[26,10],[-40,-10],[40,-10],[-40,10],[40,10],[-40,30],[-26,30],[-12,30],[12,30],[26,30],[40,30]];
-export const plots=quarters.flatMap(([x,z])=>original.map(([a,b])=>[x+a,z+b]));
+import {bend} from './bends.js';
+export const oldPlots=quarters.flatMap(([x,z])=>original.map(([a,b])=>[x+a,z+b]));
+export const plots=quarters.flatMap(([x,z],zone)=>original.map(([a,b],j)=>{
+ const [u,v]=bend(a,b,x,z);
+ return [x+u+.35*Math.sin(zone*9+j*3.7),z+v+.52*Math.sin(zone*5+j*8.1)];
+}));
 export const front=i=>original[i%18][1]<0?1:-1;
 const themes=[1,3,6,8,9,11,10,5,12,4,7,2];
 export const blueprints=names.flatMap((row,f)=>row.map((name,v)=>({

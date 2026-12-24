@@ -32,12 +32,15 @@ export function makePortrait(renderer,canvas){
  key.position.set(-3,4,4);rim.position.set(1,2,-3);scene.add(key,rim,new T.HemisphereLight('#fff8ed','#ecc1bb',1.64));
  let actor,active,stamp,elapsed;
  function exit(){if(active){actor?.dispose();actor=active=null;renderer.setViewport(0,0,innerWidth,innerHeight);backdrop.width=backdrop.height=1;}}
- function render(person,i,pos,dt,town,hide){
+ function render(person,i,pos,dt,town,hide,level=0){
     const w=innerWidth,h=innerHeight;
     if(active!==person||stamp!==w+'x'+h){
       exit();active=person;stamp=w+'x'+h;elapsed=0;
       const bg=new T.PerspectiveCamera(54,w/h,.05,160);
-      bg.position.set(pos.x,1.58,pos.z-.3);bg.lookAt(pos.x+.8,1.7,pos.z-3);
+      // From a mountain deck, look out over the valley instead of into the rock wall.
+      const forward=level>0?1:-1;
+      bg.position.set(pos.x,level+1.58,pos.z+forward*.3);
+      bg.lookAt(pos.x+.8,level+(level>0?1.13:1.7),pos.z+forward*3);
       renderer.setViewport(0,0,w,h);hide.visible=false;renderer.render(town,bg);hide.visible=true;
       backdrop.width=Math.min(900,w);backdrop.height=Math.round(backdrop.width*h/w);
       backdrop.getContext('2d').drawImage(canvas,0,0,backdrop.width,backdrop.height);

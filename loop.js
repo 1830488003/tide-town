@@ -53,24 +53,41 @@ export function neighborhood(scene){
 }
 
 // Four-neighbor paths wrap at both edges. Queue entries are canonical cell IDs.
-export function paths(cars){
+export function paths(cars,atlas=()=>false){
     const size=span*span,open=new Uint8Array(size),seen=new Int32Array(size),queue=new Int32Array(size);
     const id=(x,z)=>(z+half)*span+x+half;
     const point=k=>({x:k%span-half,z:Math.floor(k/span)-half});
     let dirty=true;
     function route(a,b){
         if(dirty){
-            for(let x=-half;x<half;x++)for(let z=-half;z<half;z++)open[id(x,z)]=free(x,z)&&cars.walk(x,z)?1:0;
+            for(let x=-half;x<half;x++)for(let z=-half;z<half;z++)open[id(x,z)]=free(x,z,atlas())&&cars.walk(x,z)?1:0;
             dirty=false;
         }
-        const dest=safePoint(b.x,b.z),first=safePoint(Math.round(a.x),Math.round(a.z));
+        const dest=safePoint(b.x,b.z,atlas());
+        // Never snap a fractional start across the narrow water beside a pier.
+        // Check the final partial step as well, including wrapped map edges.
+        const clear=(p,q)=>{
+            const dx=wrap(q.x-p.x),dz=wrap(q.z-p.z),n=Math.ceil(Math.hypot(dx,dz)/.1);
+            for(let j=1;j<=n;j++){
+                const x=wrap(p.x+dx*j/n),z=wrap(p.z+dz*j/n);
+                if(!free(x,z,atlas())||!cars.walk(x,z))return false;
+            }
+            return true;
+        };
+        const around=[];
+        for(let x=-1;x<=1;x++)for(let z=-1;z<=1;z++){
+            const q=local(Math.round(a.x)+x,Math.round(a.z)+z);
+            if(open[id(q.x,q.z)])around.push(q);
+        }
+        const first=around.sort((l,r)=>dist(a,l)-dist(a,r)).find(q=>clear(a,q));
+        if(!first)return [];
         const start=id(first.x,first.z);
         seen.fill(-1);seen[start]=start;queue[0]=start;
         let end=1;
         function add(k,from){if(open[k]&&seen[k]===-1){seen[k]=from;queue[end++]=k;}}
         for(let i=0;i<end;i++){
             const k=queue[i],p=point(k);
-            if(dist(p,dest)<1.02){
+            if(dist(p,dest)<1.02&&clear(p,dest)){
                 const result=[dest];
                 for(let j=k;j!==start;j=seen[j])result.push(point(j));
                 result.push(first);return result.reverse();
@@ -85,7 +102,7 @@ export function paths(cars){
         if(!path?.length)return null;
         const t=path[0],d=Math.atan2(wrap(t.x-p.x),wrap(t.z-p.z)),len=Math.min(s,dist(p,t));
         const {x,z}=local(p.x+Math.sin(d)*len,p.z+Math.cos(d)*len);
-        if(free(x,z)&&cars.walk(x,z)){p.x=x;p.z=z;}else path.length=0;
+        if(free(x,z,atlas())&&cars.walk(x,z)){p.x=x;p.z=z;}else{path.length=0;path.blocked=true;}
         return d;
     }
     return {route,move,invalidate(){dirty=true;}};

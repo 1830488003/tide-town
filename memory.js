@@ -1,3 +1,4 @@
+import {zoneName,cityLot} from './atlas.js';
 import {activity,createTown,objects,paint,shops,plots,validate} from './world.js';
 import {quarters,borough,generatedLot,blueprints} from './quarters.js';
 import {item} from './market.js';
@@ -20,15 +21,15 @@ export function capture(t,p,u,v){
     (t.unsent??=[]).push({id:token(),who:p.townId,u,v});
 }
 const safe=s=>String(s).replace(/[{}<>]/g,c=>({'{':'｛','}':'｝','<':'＜','>':'＞'}[c])).replace(/@@/g,'＠＠');
-const area=o=>quarters[borough(o.x,o.z)][2];
-const where=t=>t.shops[t.indoor]?.name||area(t.player);
-const pos=o=>area(o)+' ('+Math.round(o.x)+', '+Math.round(o.z)+')';
+const area=(t,o)=>zoneName(t,borough(o.x,o.z));
+const where=t=>t.shops[t.indoor]?.name||area(t,t.player);
+const pos=(t,o)=>area(t,o)+' ('+Math.round(o.x)+', '+Math.round(o.z)+')';
 const bag=(t,o)=>Object.entries(o.bag||{}).filter(([,n])=>n).map(([k,n])=>item(t,+k)[0]+'×'+n);
 function brief(a,n=10){return a.slice(0,n).join('、')+(a.length>n?' 等共'+a.length+'种':'');}
 const clock=t=>Math.floor(t.time/180);
 // Exclude movement interpolation and wall time from the write trigger.
 export function signature(t){
-    return JSON.stringify([t.townId,where(t),t.indoor,clock(t),t.player.bag,t.player.cash,t.avatar,t.props,t.shops,
+    return JSON.stringify([t.townId,t.atlas,where(t),t.indoor,clock(t),t.player.bag,t.player.cash,t.avatar,t.props,t.shops,
         t.people.map(({errand,...p})=>[p,errand?.lot]),t.story,t.market,t.relics,t.lore,t.unsent?.at(-1)?.id]);
 }
 export function archive(data){
@@ -72,17 +73,17 @@ function cards(t){
     const props=new Map();
     for(const o of t.props){
         if(!props.has(o.kind))props.set(o.kind,[]);
-        props.get(o.kind).push(paint[o.color]+' · '+pos(o));
+        props.get(o.kind).push(paint[o.color]+' · '+pos(t,o));
     }
     for(const [k,a] of props)add('prop/'+k,'陈设',objects[k],objects[k]+' 共 '+a.length+' 件。'+brief(a,8));
     for(const [i,h] of t.shops.entries()){
-        const base=t.lore?generatedLot(i,t.lore.name):baseline[i];
+        const base=t.atlas?cityLot(i):t.lore?generatedLot(i,t.lore.name):baseline[i];
         if(!h.townEdited&&['name','kind','floors','color','theme','model','service','interior'].every(k=>h[k]===base[k]))continue;
         const [x,z]=plots[i];
-        add('lot/'+i,'建筑',h.name,[h.name,'地块 '+(i+1),pos({x,z}),shops[h.kind],blueprints[h.model]?.name,
+        add('lot/'+i,'建筑',h.name,[h.name,'地块 '+(i+1),pos(t,{x,z}),shops[h.kind],blueprints[h.model]?.name,
             h.floors+' 层',paint[h.color],h.interior,t.market?.enabled&&h.bag?'库存 '+(brief(bag(t,h))||'无'):''].filter(Boolean).join(' · '));
     }
-    for(const [i,p] of (t.lore?.pins||[]).entries())add('pin/'+i,'地点',p.name,p.name+' · '+pos(p));
+    for(const [i,p] of (t.lore?.pins||[]).entries())add('pin/'+i,'地点',p.name,p.name+' · '+pos(t,p));
     for(const [i] of (t.relics||[]).entries())if(!held.has(String(i+10000)))held.set(String(i+10000),[]);
     for(const [k,a] of held){
         const [name,price]=item(t,+k);

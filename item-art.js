@@ -1,5 +1,7 @@
 // Original, small vector illustrations. No remote assets or WebGL contexts.
 const drawings={
+ rice:'<path fill="#dbc288" d="M18 6L44 5 39 19Q67 52 43 57H19Q-3 50 24 19Z"/><path fill="#ffe5aa" d="M26 20Q10 53 29 56H39Q49 55 40 31L36 20Z"/><path stroke="#98392e" stroke-width="5" d="M19 18H44"/><circle fill="#a84328" cx="32" cy="39" r="12"/><path stroke="#fff3cd" stroke-width="2.4" d="M32 30V48M23 38H41M26 32L38 45M38 32L26 45"/>',
+ fish:'<path fill="#f1b861" d="M20 34 4 20l3 13-3 13 16-7zm6-12 4-10 14 9-4 8z"/><path fill="#7acadc" d="M11 33Q29 4 60 30 44 59 11 33Z"/><path fill="#e4f5f0" d="M13 34q17 3 46-4-16 28-46 4Z"/><path fill="#378da9" d="M36 31 24 30l6 8Z"/><circle cx="48" cy="28" r="4" fill="#12353b"/>',
  journal:'<path fill="#9a553c" d="M12 8h36v48H12Q6 56 6 50V14Q6 8 12 8Z"/><path fill="#fff0c0" d="M12 48h35v7H12Q6 51 12 48Z"/><path fill="#26a69b" d="M14 8h36v40H14z"/><path fill="#ffe2a0" d="M32 14l4 10 9 4-9 4-4 10-4-10-9-4 9-4Z"/><path fill="#fa8962" d="M36 47h7v12l-4-3-3 3Z"/>',
  gem:'<path fill="#e0a24a" d="M32 5 57 28 32 59 7 28Z"/><path fill="#96f4ec" d="M32 11 50 28 32 51 14 28Z"/><path fill="#16857c" d="M14 28h36L32 51Z"/><path fill="#46c8c8" d="M32 11 40 28 32 51 24 28Z"/><path stroke="white" d="M20 24l9-8"/>',
  flower:'<path stroke="#49865b" stroke-width="5" d="M15 57l23-33"/><path fill="#86bb78" d="M22 47Q4 45 8 27Q23 32 22 47Q38 34 47 44Q35 56 22 47"/><path fill="#ed7974" d="M27 30Q10 16 30 14Q37-4 45 12Q62 9 53 25Q60 43 42 35Q28 48 27 30Z"/><circle cx="38" cy="23" r="8" fill="#ffd879"/>',
@@ -13,6 +15,6 @@ const drawings={
  parcel:'<path fill="#ffbb61" d="M7 19 32 6 57 19 32 32Z"/><path fill="#d68248" d="M7 19 32 32v26L7 45Z"/><path fill="#b55d3b" d="M32 32 57 19v26L32 58Z"/><path stroke="#fff0b6" stroke-width="5" d="M20 13 44 26v23M43 13 20 26v23"/>'
 };
 export function artwork(name,type){
- const key=[[/钥匙|钥|key/i,'key'],[/剑|刀|枪|矛|弓/,'sword'],[/手记|本子|笔记|信|纸|书|卷|函|图纸|日记/,'journal'],[/面包|饼|干粮/,'bread'],[/茶|咖啡|拿铁|美式|水|酒/,'drink'],[/收音机|电台/,'radio'],[/花|玫瑰/,'flower'],[/果|桃|梨/,'fruit'],[/玉|石|链|坠|环|珠|戒|冠|星芒|金叶|流苏/,'gem']].find(([r])=>r.test(name))?.[1]||(type==='穿戴'?'coat':'parcel');
+ const key=[[/^驿仓米包$/,'rice'],[/^芦湾银鱼$/,'fish'],[/钥匙|钥|key/i,'key'],[/剑|刀|枪|矛|弓/,'sword'],[/手记|本子|笔记|信|纸|书|卷|函|图纸|日记/,'journal'],[/面包|饼|干粮/,'bread'],[/茶|咖啡|拿铁|美式|水|酒/,'drink'],[/收音机|电台/,'radio'],[/花|玫瑰/,'flower'],[/果|桃|梨/,'fruit'],[/玉|石|链|坠|环|珠|戒|冠|星芒|金叶|流苏/,'gem']].find(([r])=>r.test(name))?.[1]||(type==='穿戴'?'coat':'parcel');
  return '<svg viewBox="0 0 64 64" aria-hidden="true">'+drawings[key]+'</svg>';
 }

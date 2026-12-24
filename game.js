@@ -1,13 +1,44 @@
+import {roadPanel} from './road-panel.js';
+import {millPanel as showMill} from './mill-play.js';
+import {millAt,millPlace,millStops,millPads,onMill,millSign} from './mill.js';
+import {flightPanel as showFlight} from './flight-play.js';
+import {onLawn,atLine,launch,lawn,lawnSign} from './flight.js';
+import {skyPanel as showSky} from './sky-play.js';
+import {skyAt,platforms,padAt,skyState} from './sky.js';
+import {stops,stations,nextStop,tunes} from './chimes.js';
+import {musicPanel} from './chime-play.js';
+import {expire} from './banks.js';
+import {receipt} from './relay.js';
+import {relayPanel} from './relay-play.js';
+import {nets} from './net-play.js';
+import {onRaft,tideState} from './tide.js';
+import {switchboard} from './power-play.js';
+import {powerState,depot} from './power.js';
+import {portPanel} from './port-play.js';
+import {quay} from './port.js';
+import {campusPanel} from './campus-play.js';
+import {moonPanel} from './moon-play.js';
+import {contextFor,belongs,mainBrief} from './experience.js';
+import {consentKey} from './host-note.js';
+import {tourRole} from './tour-roles.js';
+import {startRide} from './ride.js';
+import {pierAt,piers,shifts,stationAt,terminalAt,terminals,eastStation} from './piers.js';
+import {localEvent,activities as cityActions} from './city-play.js';
+import {cities,settle,zoneName,direction,cityAt} from './atlas.js';
+import {appointment,companion} from './appointment.js';
+import {streetMap} from './bends.js';
+import {roomPlan} from './rooms.js';
+
 import {archive,capture,identify,recover,signature,token} from './memory.js';
 import {artwork} from './item-art.js';
 import {ids,category,quote,recipient,distribute,gift,exchange} from './exchange.js';
 import {item,stock} from './market.js';
 import {roomName,roomTypes} from './rooms.js';
-import {parks,terrace,landmark} from './plazas.js';
+import {parks,terrace,landmark,plazaName} from './plazas.js';
 import {previews} from './previews.js';
 import {quarters,borough,blueprints,families} from './quarters.js';
 import {groups,decorStart,decorNames} from './assets.js';
-import {activities,targets,signal,unbindPerson,book,conversation,record,propose,change,continuity,request,snapshot} from './story.js';
+import {activities,targets,signal,unbindPerson,book,conversation,record,propose,change,request,snapshot} from './story.js';
 import {services,serviceOf,setup,trade,goods,use,equipped,wearable,consumable,commerceTurn,cancelOrders,shopping,shopList} from './market.js';
 import {sizes,seat,architecture,district} from './design.js';
 import {races,identityHint,themeHint,themeLook,baseNames} from './catalog.js';
@@ -15,7 +46,7 @@ import {looks,cuts,starter,designParams,designHelp} from './appearance.js';
 import {studio} from './studio.js';
 import {door,style} from './art.js';
 import {types} from './fleet.js';
-import {createTown,validate,activity,colors,paint,styles,objects,shops,plots,dist,clamp,safePoint,span,half,bridges,land,water} from './world.js';
+import {createTown,validate,activity,colors,paint,styles,objects,shops,plots,dist,reachDistance,clamp,safePoint,span,half,bridges,land,water} from './world.js';
 import {start} from './scene.js';
 import {readPulse,countTurn,batch,parseBatch} from './pulse.js';
 const $=s=>document.querySelector(s), on=(s,f)=>$(s).onclick=f;
@@ -47,7 +78,7 @@ const undo=[],main=$('main'),aside=$('aside');
 let gallery,game,toastTimer,dialog=0,near=-1,busy=false,badSave=false;
 let prefs={};
 try{prefs=JSON.parse(store.getItem('tide.camera.v1')||'{}')||{};}catch{}
-const app={shop:visit,notify,scan:prefs.scan!==false,over:prefs.over===true,autoCamera:prefs.autoCamera!==false,t:createTown(),speed:1,low:innerWidth<850,panel:false,talking:-1,save,close,select,hud,interact};
+const app={tripReceipt,millPanel,flightPanel,skyPanel,music,relay,fish,power,cinema,transfer,alignMoon,shop:visit,inspect,explore,notify,scan:prefs.scan!==false,over:prefs.over===true,autoCamera:prefs.autoCamera!==false,t:createTown(),speed:1,low:innerWidth<850,panel:false,talking:-1,save,close,select,hud,interact};
 function cameraHint(){
     $('#tips').innerHTML=app.over?'<b>WASD</b> 移动　滚轮缩放　<b>E</b> 互动':'<b>WASD</b> 移动　拖动转向　<b>E</b> 互动';
     $('#cam').setAttribute('aria-pressed',String(app.over));
@@ -58,7 +89,8 @@ function saveCamera(){
     catch{notify('本次镜头选择仅在当前页面生效');}
 }
 function notify(s,ms=2700){
-    clearTimeout(toastTimer);$('#toast').textContent=s;$('#toast').hidden=false;
+    $('#toast').classList.toggle('moon-tip',!!app.t.atlas&&/^(初到潮汐港|灯塔岸|初到白榆学城|白榆学城 · 白榆操场|初到月辉堡|月辉堡 · 月相台|已点亮[银金]盏|已抵达.*月径)/.test(s));
+    clearTimeout(toastTimer);$('#toast').classList.toggle('arrival',!!app.t.atlas&&/^(初到|已进入 )/.test(s));$('#toast').textContent=s;$('#toast').hidden=false;
     if(ms)toastTimer=setTimeout(()=>$('#toast').hidden=true,ms);
 }
 let lastSync='',syncError='',syncing=null,dirty=false,delay;
@@ -99,7 +131,7 @@ async function flush(force=false){
                 if(pending.size){
                     const remove=t=>{if(t.unsent)t.unsent=t.unsent.filter(x=>!pending.has(x.id));};
                     remove(app.t);remove(record);
-                    store.setItem(key,JSON.stringify(app.t));
+                    store.setItem(key,serializeTown());
                 }
                 lastSync=signature(record);
                 dirty=signature(app.t)!==lastSync;
@@ -201,8 +233,8 @@ async function memoryPanel(selected){
             if(!name)return;
             try{
                 const data=await bridge.memory.read(name,scope),t=recover(data);
-                if(!active()||syncing||!confirm('恢复「'+(t.lore?.name||'默认小镇')+'」的 '+t.people.length+' 位居民、建筑、物品和剧情？将替换本聊天同名存档并暂停回写。'))return;
-                const dest=t.lore?slot(t.lore.name):baseKey;
+                if(!active()||syncing||!confirm('恢复「'+(t.lore?.name||(t.atlas?'九城试玩':'默认小镇'))+'」的 '+t.people.length+' 位居民、建筑、物品和剧情？将替换本聊天同名存档并暂停回写。'))return;
+                const dest=t.lore?slot(t.lore.name):t.atlas?tourKey():baseKey;
                 switchScene(dest,t,true);
                 store.setItem(memoryKey(),JSON.stringify({name,series:t.townId,enabled:false,revision:archive(data).revision,updated:Date.now()}));
                 initMemory();notify('已从世界书恢复。可在世界书回写中继续同步。');
@@ -215,12 +247,58 @@ async function memoryPanel(selected){
     }catch(e){notify(e.message);}
 }
 
+const unsaved=document.createElement('button');
+unsaved.id='unsaved';unsaved.hidden=true;unsaved.textContent='尚未保存 · 点此重试';
+unsaved.onclick=()=>{if(save())notify('已保存小镇')};
+document.body.append(unsaved);
+function serializeTown(){
+    const t=validate(app.t),token=bridge?.chatName&&store.getItem(consentKey(sceneScope,key));
+    if(token&&sceneScope===scopeId()){
+        const name=bridge.chatName();
+        if(name)return JSON.stringify({...t,_tideNote:{token,name,text:mainBrief(t,name)}});
+    }
+    return JSON.stringify(t);
+}
+function revokeScene(next){
+    const pref=consentKey(sceneScope,next);
+    if(bridge&&store.getItem(pref))store.setItem(pref,'');
+}
+function replaceTown(next){
+    if(sceneScope!==scopeId())return notify('聊天已切换，请重新打开小镇');
+    try{revokeScene(key);}catch{return notify('无法清除旧存档的分享设置，已取消替换');}
+    undo.push({before:JSON.stringify(app.t)});if(undo.length>15)undo.shift();
+    app.t=next;badSave=false;loadPulse(true);game.build(true);
+    if(save())return true;
+}
+function shareSettings(){
+    const name=bridge?.chatName?.();
+    if(!name||sceneScope!==scopeId()||badSave)return;
+    const pref=consentKey(sceneScope,key),enabled=!!store.getItem(pref);
+    const matched=app.t.people.filter(p=>p.name===name).length===1;
+    const sel=choice('酒馆主聊天延续',['关闭 · 仅在镇内交谈时提供现场信息','开启 · 让本聊天接续当前存档'],enabled?1:0);
+    el('small','只在本角色的当前聊天和存档生效。发消息时附上最近保存的场景，不写入聊天或世界书，不单独调用模型。');
+    el('small',matched?'已匹配 '+name+' · 附上本人见闻、相关剧情和上次交谈。远程时不附你的位置。':'没有唯一同名居民 · 仅附玩家位置和公开行程供旁白使用。可在「造物」中从当前角色卡创建居民。');
+    detail('预览主聊天将收到的资料 · '+name,mainBrief(app.t,name).split('\n'));
+    sel.onchange=()=>{
+        if(bridge.chatName()!==name||sceneScope!==scopeId())return notify('聊天已切换，请重新打开小镇');
+        try{
+            const on=sel.value==='1';
+            store.setItem(pref,on?token():'');
+            if(!save()){
+                if(on)store.setItem(pref,'');
+                sel.value='0';return;
+            }
+            notify(on?'已开启 · 退出小镇后可在本聊天继续':'已关闭主聊天延续');
+        }catch{sel.value=store.getItem(pref)?'1':'0';notify('未能保存主聊天设置');}
+    };
+}
 function save(){
     if(badSave)return false;
     try{
         if(config()?.enabled)identify(app.t);
-        store.setItem(key,JSON.stringify(validate(app.t)));
-    }catch{notify('保存失败，请导出世界卡备份');return false;}
+        store.setItem(key,serializeTown());
+        unsaved.hidden=true;
+    }catch{unsaved.hidden=false;notify('保存失败，请导出世界卡备份');return false;}
     try{schedule();return true;}
     catch{notify('回写设置异常，请检查世界书');return true;}
 }
@@ -232,11 +310,12 @@ function edit(fn,reset=false){
     }catch(e){notify(e.message);return false;}
 }
 function close(){
+    app.shot=null;
     gallery?.clear();gallery=null;
     if(app.studio){app.studio=null;document.body.classList.remove('styling');document.querySelector('.fitbar')?.remove();}
     if($('#toast').textContent.startsWith('拖动转向'))$('#toast').hidden=true;
     chatResize.disconnect();
-    dialog++;app.talking=-1;app.panel=false;aside.hidden=true;main.replaceChildren();document.body.classList.remove('open','portrait','packing');game?.stop();
+    dialog++;document.body.classList.remove('road-open');delete app.roadPhoto;delete app.millView;document.body.classList.remove('mill-panel');delete app.flightResult;delete app.coveView;document.body.classList.remove('river-result','sky-result','flight-result');delete app.landingGuest;app.talking=-1;app.panel=false;aside.hidden=true;main.replaceChildren();document.body.classList.remove('open','portrait','packing');game?.stop();
 }
 function open(title,back){
     close();$('#toast').hidden=true;app.panel=true;aside.hidden=false;document.body.classList.add('open');$('h2').textContent=title;
@@ -383,20 +462,28 @@ function directory(){
     }
     search.oninput=list;list();
 }
-function talk(i){
-    const p=app.t.people[i],a=activity(app.t,i);
+function talk(i,draft=''){
+    const p=app.t.people[i];
     open(p.name,directory);app.talking=i;
+    if(p.date?.met!==undefined)el('small','相聚中 · 交谈期间镇内时间暂停');
     document.body.classList.toggle('portrait',app.autoCamera);
     $('#toast').hidden=true;
     el('p',(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+p.job+' · '+p.trait+' ｜ 好感 '+p.bond+' / 100');
-    el('small',game.inside&&game.host===i?'室内 · '+app.t.shops[app.t.indoor].name:'日程 · '+a.loc+' / '+a.what+(p.ties?.length?' ｜ '+p.ties[0]:''));
+    const scene=contextFor(app.t,i);
+    el('small',(scene.remote?'远程 · ':'当面 · ')+scene.location+' ｜ '+scene.activity);
+    if(bridge)detail('本次见闻 · '+scene.observed.length+' 条',[
+        scene.time+'　'+(scene.remote?'远程交谈，不附带你的位置':'你在'+scene.playerLocation)+'，对方在'+scene.location,
+        ...scene.observed,...scene.threads.map(d=>d.filter(Boolean).join(' · ')),
+        '还会沿用酒馆上下文和双方最近四轮镇内对话。'+(store.getItem(consentKey(sceneScope,key))?'已开启主聊天延续。':'主聊天延续可在存档与设置中开启。')]);
     if(shopping(app.t,p))el('small','计划购买 · '+goods[p.errand.item][0]+'，抵达门口后结算');
     const bar=el('div','','flex');
-    if(!game.inside||game.host!==i)button('去身边',()=>{const n=game.crowd[i];game.jump({x:n.x,z:n.z+2});close();notify('已到 '+p.name+' 身边');},'',bar);
+    if(!app.t.passenger&&(!game.inside||(game.host!==i&&companion(app.t)!==i)))button('去身边',()=>{const n=game.crowd[i];game.jump({x:n.x,z:n.z+2});close();notify('已到 '+p.name+' 身边');},'',bar);
     button('编辑居民',()=>form('npc',i),'',bar);button('查看背包',()=>inventory(i),'',bar);
+    if(!app.t.passenger)button('查看行程',()=>itinerary(i),'',bar);
     const log=el('div','','messages');
     statusLine(i,log);
-    el('div',p.line,'bubble',log);
+    if(!scene.siteChanged&&(!scene.remote||!bridge))el('div',p.line,'bubble',log);
+    else if(!p.log.length)el('small',scene.remote?'远程联系中 · 对方无法看见你周围的情况':scene.observed.at(-1)?.split(' · ').at(-1)||scene.location,'',log);
     p.log.forEach((s,j)=>el('div',s,'bubble'+(j%2?'':' self'),log));
     delivery(app.t,p,i,log);
     function reply(u,v,offer){
@@ -404,7 +491,7 @@ function talk(i){
         if(offer&&!p.offer)p.offer=offer;
         p.log=[...p.log,u.slice(0,350),v.slice(0,2400)].slice(-8);p.bond=Math.min(100,p.bond+4);
         const tracked=conversation(app.t,p,u,v);
-        commerceTurn(app.t,i,game.crowd);
+        commerceTurn(app.t,i,game.crowd,game.inside?game.host:-1);
         if(config()?.enabled)capture(app.t,p,u,v);
         const saved=save();
         if(!saved){
@@ -430,7 +517,7 @@ function talk(i){
             const meter=el('small');meter.id='pulse-meter';meter.setAttribute('aria-live','polite');
             refreshPulse();
         }else el('small','酒馆上下文 · 两个按钮都会调用模型。'+(config()?.enabled?'本场景已开启世界书回写。':'回复保存在镇内。'));
-        const n=input('聊点什么','',350);n.placeholder='和'+p.name+'说句话';
+        const n=input('聊点什么',draft,350);n.placeholder='和'+p.name+'说句话';
         const send=button('发送',()=>speak(n.value.trim(),send),'primary');
         async function speak(message,trigger){
             if(!message)return;
@@ -442,11 +529,10 @@ function talk(i){
             const old=trigger.textContent;
             busy=true;greet.disabled=send.disabled=n.disabled=true;trigger.textContent='生成中…';
             try{
-                const now=activity(app.t,i),mins=Math.floor(app.t.time);
+                const frame=contextFor(app.t,i);
                 const text=await bridge.dialogue({
-                    npc:{name:p.name,inventory:{余额:app.t.market.enabled?p.cash:undefined,随身物品:stock(app.t,p),玩家物品:stock(app.t,app.t.player),待领取:p.offer&&item(app.t,p.offer.id)[0],近期交接:app.t.story?.events.filter(e=>e.who===p.name&&/^(收到|赠送|婉拒|购入|售出)/.test(e.text)).slice(-3).map(e=>e.text)},appearance:(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+looks[p.look],job:p.job,trait:p.trait,ties:p.ties||[],bond:p.bond,line:p.line,status:p.status},
-                    time:String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0'),
-                    location:game.inside&&game.host===i?app.t.shops[app.t.indoor].name:now.loc,activity:game.inside&&game.host===i?'在'+roomName(app.t.shops[app.t.indoor],app.t.lore)+'交谈'+(app.t.drink?'，玩家拿着'+app.t.drink:''):now.what,threads:continuity(app.t,p.name),scan:app.scan,history:p.log.slice(-8),message,
+                    npc:{name:p.name,inventory:{余额:app.t.market.enabled?p.cash:undefined,随身物品:stock(app.t,p),玩家物品:frame.remote?undefined:stock(app.t,app.t.player),待领取:p.offer&&item(app.t,p.offer.id)[0],近期交接:app.t.story?.events.filter(e=>belongs(app.t,e,i)&&/^(收到|赠送|婉拒|购入|售出)/.test(e.text)).slice(-3).map(e=>e.text)},appearance:(p.dna?.sex?'男':'女')+' · '+races[p.dna?.race??0]+' · '+looks[p.look],job:p.job,trait:p.trait,ties:p.ties||[],bond:p.bond,line:p.line,status:p.status},
+                    ...frame,scan:app.scan,history:p.log.slice(-8),message,
                 },scope);
                 if(opened!==dialog||app.t.people[i]!==p||scope!==scopeId())return;
                 if(!text)return notify('没有收到有效回复，请检查酒馆连接或预设');
@@ -476,11 +562,11 @@ const chatResize=new ResizeObserver(entries=>{
 });
 function select(k,i){
     if(k==='npc'){
-        const n=game.crowd[i];if(dist(n,app.t.player)<3.15)return talk(i);
-        game.walkTo(n,()=>{if(dist(n,app.t.player)<3.8)talk(i);else notify('对方走远了，可从居民名册联系');});return;
+        const n=game.crowd[i];if(reachDistance(app.t,n,app.t.player)<3.15)return talk(i);
+        game.walkTo(n,()=>{if(reachDistance(app.t,n,app.t.player)<3.8)talk(i);else notify('对方走远了，可从居民名册联系');});return;
     }
     if(k==='car'){
-        if(dist(app.t.cars[i],app.t.player)<3.7)return game.board(i);
+        if(reachDistance(app.t,app.t.cars[i],app.t.player)<3.7)return game.board(i);
         game.walkTo(game.carSpot(i),()=>game.board(i));return;
     }
     if(k==='shop'){
@@ -488,10 +574,12 @@ function select(k,i){
         game.walkTo(a,()=>{if(dist(a,app.t.player)<2.45)visit(i);});notify('正前往 '+app.t.shops[i].name+' 门口');return;
     }
     const prop=app.t.props[i];
-    if(seat(prop.kind)){if(dist(prop,app.t.player)<2.12)game.sit(i);else game.walkTo(prop,()=>{if(dist(prop,app.t.player)<2.15)game.sit(i);});}
-    else notify(objects[prop.kind]+' · 在造物中编辑');
+    if(seat(prop.kind)){if(reachDistance(app.t,prop,app.t.player)<2.12)game.sit(i);else game.walkTo(prop,()=>{if(reachDistance(app.t,prop,app.t.player)<2.15)game.sit(i);});}
+    else if(reachDistance(app.t,prop,app.t.player)<2.35)inspect(objects[prop.kind]);
+    else game.walkTo(prop,()=>{if(reachDistance(app.t,prop,app.t.player)<2.6)inspect(objects[prop.kind]);});
 }
 function visit(i){
+    if(game.driving)return notify('请先停车下车');
     close();game.enter(i);
 }
 function inventory(index=-1,side='npc',filter='全部',selected){
@@ -591,7 +679,7 @@ function delivery(t,p,i,log){
             if(err)return notify(err);
         }else{
             const old=structuredClone(t.story);
-            delete p.offer;record(t,'婉拒 '+item(t,id)[0],p.name);
+            delete p.offer;record(t,'婉拒 '+item(t,id)[0],p.name,i);
             if(!save()){p.offer=offer;t.story=old;return;}
         }
         talk(i);notify(accept?'已放入背包 · '+item(t,id)[0]+' × '+qty:'已婉拒');
@@ -616,7 +704,7 @@ function journal(){
             journal();
         }catch(e){t.story=backup;journal();notify(e.message==='请先处理候选'?e.message:'返回格式不正确，原有进度未变');}
     }
-    el('small',(t.lore?.name||'默认小镇')+' · '+s.events.length+' 条近期经历 · '+active.length+' 条进行中');
+    el('small',(t.lore?.name||(t.atlas?'九城试玩':'默认小镇'))+' · '+s.events.length+' 条近期经历 · '+active.length+' 条进行中');
     const hint=input('这次想探索什么？（可留空）','',180,true);
     hint.placeholder='顺着上次谈话中的矛盾，给我一条新的线索';
     const sources=[...active,...history.slice().reverse()];
@@ -782,13 +870,18 @@ function order(i){
        const [name,price]=goods[id];
        const complete=sell=>{
           if(t.indoor!==j||app.t!==t)return;
+          const wasHidden=unsaved.hidden;
           const undoCash=[t.player.cash,h.cash,t.player.bag[id],h.bag[id],t.story&&structuredClone(t.story)];
           const msg=trade(t,t.player,j,id,sell);
           if(msg)return notify(msg);
           record(t,(sell?'售出':'购入')+name+' · '+h.name);
           signal(t,sell?'售出':'购入',id);
           if(!save()){[t.player.cash,h.cash,t.player.bag[id],h.bag[id],t.story]=undoCash;
-            if(undoCash[2]===undefined)delete t.player.bag[id];return}
+            if(undoCash[2]===undefined)delete t.player.bag[id];
+            unsaved.hidden=wasHidden;
+            notify('保存失败，交易已撤销。请恢复存储后重新交易。',5200);
+            return;
+          }
           close();game.deliver(id,sell);
           notify((sell?'已售出':'已购入')+name+' · 余额 '+t.player.cash+' 枚',1800);
        };
@@ -799,9 +892,10 @@ function order(i){
     button('离开建筑',()=>{close();game.leave();});
 }
 function toLot(i){
+    if(app.t.passenger)return notify('请先停车，和乘客一起下车');
     game.jump(door(i));game.faceDoor(i);close();save();notify('到达门口，按 E 或点进入');
 }
-function testDrive(i=0){close();game.beach(i);cameraHint();save();notify('靠近车辆按 E 或点驾驶，空格刹车');}
+function testDrive(i=0){if(app.t.passenger)return notify('请先停车，和乘客一起下车');close();game.beach(i);cameraHint();save();notify('靠近车辆按 E 或点驾驶，空格刹车');}
 
 function form(k,i=-1,seed={}){
     const self=k==='avatar',npc=k==='npc'||self,shop=k==='shop',list=npc?'people':shop?'shops':'props';
@@ -881,12 +975,15 @@ function form(k,i=-1,seed={}){
         if(fresh&&app.t[list].length>=(npc?60:500))return notify('已达到本版容量上限');
         if(!edit(t=>{
             if(fresh)t[list].push(d);else t[list][i]=d;
-            if(npc&&!fresh&&item.name!==d.name&&t.story)for(const c of t.story.cards)c.who=c.who.map(n=>n===item.name?d.name:n);
+            if(npc&&!fresh&&item.name!==d.name&&t.story){
+                for(const c of t.story.cards)c.who=c.who.map(n=>n===item.name?d.name:n);
+                for(const e of t.story.events)if(belongs(app.t,e,i)){e.actor=i;e.who=d.name;}
+            }
         }))return;
         if(fresh&&npc)Object.assign(game.crowd.at(-1),game.place(),{rest:8,goal:activity(app.t,app.t.people.length-1).loc});
         close();notify('已保存 · '+(d.name||objects[d.kind]));
     },'primary');
-    if(!npc&&!shop&&seat(d.kind)&&!fresh)button('坐在这里',()=>{close();game.sit(i);notify('已坐下，移动即可起身');});
+    if(!npc&&!shop&&seat(d.kind)&&!fresh&&!app.t.passenger)button('坐在这里',()=>{close();game.sit(i);notify('已坐下，移动即可起身');});
     if(!fresh&&!shop)button(npc?'移出小镇':'移除道具',()=>{
         if(npc&&app.t.unsent?.some(x=>x.who===item.townId))return notify('请先完成该居民的对话回写');
         if(npc&&app.t.people.length===1)return notify('至少保留一位居民');
@@ -1010,12 +1107,12 @@ function catalog(tab){
 }
 function buildings(editing=false){
     const search=input('查找建筑','',36);search.placeholder='名称、编号、风格或街区';
-    const filter=choice('街区',['全城',...quarters.map(q=>q[2])],0);
+    const filter=choice('街区',['全城',...quarters.map((q,i)=>zoneName(app.t,i))],0);
     const list=el('div','','asset-list destinations');
     function draw(){
         list.replaceChildren();
         app.t.shops.forEach((b,i)=>{
-            const q=Math.floor(i/18),desc=quarters[q][2]+' · '+(blueprints[b.model]?families[blueprints[b.model].f]:architecture[district(b,i,app.t.lore?.name)])+' · '+roomName(b,app.t.lore)+' · '+b.floors+' 层'+(app.t.market.enabled?' · '+services[serviceOf(app.t,i)]:'');
+            const q=Math.floor(i/18),desc=zoneName(app.t,q)+' · '+(blueprints[b.model]?families[blueprints[b.model].f]:architecture[district(b,i,app.t.lore?.name)])+' · '+roomName(b,app.t.lore)+' · '+b.floors+' 层'+(app.t.market.enabled?' · '+services[serviceOf(app.t,i)]:'');
             if(+filter.value&&+filter.value!==q+1)return;
             const term=search.value.trim();
             if(term&&!(String(i+1)===term||(b.name+desc).includes(term)))return;
@@ -1037,8 +1134,11 @@ function chart(c,crowd,yaw,mini){
         for(const [qx,qz] of quarters){
             if(mini&&(Math.abs(x0-dx-qx)>82||Math.abs(z0-dz-qz)>82))continue;
             rect(qx,qz+8.2,96.07,68.8,'#dfd9bf');
-            for(const i of [-19.35,0,20,39.5])rect(qx,qz+i,96.05,i===-19.35?6:4.9,'#fffdf5');
-            for(const i of [...bridges,48])rect(qx+i,qz,i===0?7.72:3.76,96.07,'#fffdf5');
+            streetMap(g,qx,qz);
+            if(app.t.atlas&&qz===0&&qx!==0){
+                const s=Math.sign(qx);rect(s*132,-24,24,2.4,s<0?'#ab4532':'#5f458d');
+                rect(s*120,-24,3,3,'#ffec8a');rect(s*143.2,-24,1.6,3,'#ffec8a');
+            }
         }
         for(const a of parks){
             const {dx:x,dz:z}=a;
@@ -1046,13 +1146,17 @@ function chart(c,crowd,yaw,mini){
             rect(x+(a.west+a.east)/2,z+a.z,a.east-a.west,5.7,'#fffdf5');
             g.fillStyle='#176356';g.beginPath();g.arc(a.monument.x,a.monument.z,mini?1.7:2.7,0,Math.PI*2);g.fill();
         }
+        if(app.t.atlas)for(const a of Object.values(piers)){
+            for(const [l,r,n,s] of a.rects)rect(a.dx+(l+r)/2,a.dz+(n+s)/2,r-l,s-n,a.tint);
+            for(const dest of a.i===3?[a,eastStation]:[a])rect(dest.x,dest.z,mini?1.6:3,mini?1.6:3,'#fff6b8');
+        }
         plots.forEach(([x,z],i)=>{
             if(mini&&(Math.abs(x0-dx-x)>40||Math.abs(z0-dz-z)>40))return;
             rect(x,z,...sizes[i],colors[app.t.shops[i].color]);
         });
         if(!mini)for(const [x,z,title] of quarters){
             g.fillStyle='#103947';g.font='bold 7px sans-serif';g.textAlign='center';
-            g.fillText(title,x,z-34);
+            g.fillText(zoneName(app.t,borough(x,z)),x,z-34);
         }
         for(let n of crowd){g.beginPath();g.arc(n.x,n.z,mini?.57:.47,0,7);g.fillStyle='#427772';g.fill();}
         for(const car of app.t.cars||[]){g.save();g.translate(car.x,car.z);g.rotate(-car.r);rect(0,0,1.96,3.8,'#14303e');rect(0,0,1.29,3.04,'#ff9943');g.restore();}
@@ -1061,29 +1165,74 @@ function chart(c,crowd,yaw,mini){
     g.translate(app.t.player.x,app.t.player.z);if(!mini)g.scale(2.4,2.4);g.rotate(-yaw);g.beginPath();g.moveTo(0,-3);g.lineTo(-2,2);g.lineTo(0,1.3);g.lineTo(2,2);g.closePath();g.lineWidth=.6;g.strokeStyle='white';g.stroke();g.fillStyle='#164057';g.fill();
 }
 function mapPanel(){
-    open('街区地图 · '+plots.length+' 栋');el('small',quarters[borough(app.t.player.x,app.t.player.z)][2]+' · 288 × 288 米 · 循环 '+(app.t.region||[0,0]).join(' / ')+' · 跨区变化，原路返回可复现');
+    open((app.t.atlas?'九城地图 · ':'街区地图 · ')+plots.length+' 栋');el('small',zoneName(app.t,cityAt(app.t.player))+' · 288 × 288 米 · 循环 '+(app.t.region||[0,0]).join(' / ')+' · 跨区变化，原路返回可复现');
+    const atlas=app.t.atlas;
+    if(atlas){
+        const here=cityAt(app.t.player);
+        if(atlas.paper)el('small','河灯已亮 · '+[atlas.paper&1?'榆影汀':'',atlas.paper&2?'星砂湾':''].filter(Boolean).join('、')+'。从挂灯的钟廊或星径沿岸走向界桥，途中可听曲。');
+        if(atlas.score!==undefined)el('p','双城传谱 · '+tunes[atlas.score%2]+'　下一站 '+stops[nextStop(atlas)]);
+        el('h3','出生地 · '+cities[atlas.home].name+'　足迹 '+atlas.visited.length+' / 9');
+        el('small','朝北过桥到'+cities[borough(quarters[here][0],quarters[here][1]-96)].name+'，沿东西向滨河路可进入邻城。');
+        const list=el('details','','book-info');
+        el('summary','九城向导 · 方向与见闻','',list);
+        cities.forEach((c,i)=>{
+            el('h3',(direction(here,i)||'此地')+'　'+c.name+' · '+c.genre,'',list);
+            el('small',cityActions[i][0]+(i===8&&atlas.results?.[8]&&!atlas.shifts?.[8]?' · 待收网':i===6&&atlas.results?.[6]&&!atlas.shifts?.[6]?' · 待接通':atlas.results?.[i]?' ✓':'')+' · '+c.view+(atlas.visited.includes(i)?'。'+(i===atlas.home?'你的出生城市。':c.clue):' · 尚未到访'),'',list);
+        });
+    }
     const m=el('canvas');m.id='streets';m.width=640;m.height=640;
     chart(m,game.crowd,game.yaw,false);
-    const visit=a=>{game.visit(a);close();save();notify(a.area+' · '+a.name+'，靠近长椅可坐下')};
+    if(app.t.passenger){el('p','同车出游中 · 请手动驾驶。停稳并一起下车后可使用地图传送。');button('继续驾驶',close,'primary');return;}
+    const visit=a=>{if(game.visit(a)===false)return;close();save();notify(zoneName(app.t,a.i)+' · '+plazaName(app.t,a)+(atlas&&a.i===4?'，按互动键参加社团':atlas&&a.i===5?'，打开街坊见闻，调转月晶':'，靠近长椅可坐下'))};
     m.onclick=e=>{
         const r=m.getBoundingClientRect();const x=((e.clientX-r.left)/r.width-.5)*span,z=((e.clientY-r.top)/r.height-.5)*span*m.height/m.width;
         const lot=plots.findIndex(([a,b],i)=>Math.abs(x-a)<=sizes[i][0]/2+1&&Math.abs(z-b)<=sizes[i][1]/2+1);
         if(lot!==-1)return toLot(lot);
         const match=parks.find(a=>dist(a.monument,{x,z})<4.7);
         if(match)return visit(match);
-        if(!land(x,z,.29))return notify('请选陆地或桥面');
+        if(!land(x,z,.29,atlas))return notify('请选陆地或桥面');
         game.jump({x,z});close();
     };
-    el('p','点地图前往。绿色圆点是滨水广场，橙色是车辆。');
-    const options=el('details','','book-info');el('summary','滨水漫游 · 8 个去处','',options);
-    for(const a of parks)button(a.area+' · '+a.name,()=>visit(a),'',options);
+    el('p','点地图前往。绿色圆点是滨水广场，橙色是车辆。'+(atlas?'浅黄方块标出步行路线的终点。':''));
+    if(atlas){
+        el('small','听瀑桥 · '+millSign(atlas,millPads[atlas.mill?1:0]));
+        millPads.forEach((pad,k)=>button((k?'白榆学城':'朱雀京')+' · '+millStops[k],()=>{
+            const q=game.landing(pad,2.1);if(!q||millAt(q)!==k)return notify('桥边被占用，请先移开车辆或道具');
+            game.jump(q);game.faceMill(k);close();record(app.t,'到达'+millStops[k]);save();notify(millStops[k]+' · 按互动键查看');
+        }));
+        if(atlas.glider)el('small',lawnSign(atlas));
+        button('白榆学城 · '+lawn,()=>{
+            const q=game.landing(launch,1.4);if(!q||!atLine(q))return notify('投掷线被挡住，请移开车辆或道具');
+            game.jump(q);game.faceLawn();close();record(app.t,'到达'+lawn);save();notify('白线是起点 · 按互动键试飞');
+        });
+        if(atlas.sky)el('small',skyState(atlas));
+        for(const side of [0,1])button('月辉堡 · '+platforms[side],()=>{
+            const q=game.landing(padAt(side),1.4);if(!q||skyAt(q)!==side)return notify('台边没有空位，请移开车辆或道具');
+            game.jump(q);game.faceSky(side);close();record(app.t,'到达'+platforms[side]);save();notify(platforms[side]+' · 按互动键登桥');
+        });
+    }
+    if(atlas)button('潮汐港 · 灯塔岸',()=>{
+        const q=game.landing(quay,3.55);
+        if(!q)return notify('岸边没有空位，请移开车辆或道具');
+        game.jump(q);game.facePort();close();record(app.t,'到达灯塔岸');save();notify('灯塔岸 · 按互动键架起相机');
+    },'gold');
+    if(atlas)for(const k of [0,1])button(stops[k]+' · 双城传谱',()=>{
+        const q=game.landing(stations[k],1.9);if(!q)return notify('请先移开入口处的车辆或道具');
+        game.jump(q);game.facePath(k);close();record(app.t,'到达'+stops[k]);save();notify(stops[k]+' · 按互动键传谱');
+    });
+    if(atlas)button('余烬关 · 关口补给棚',()=>{game.jump(depot);game.faceDepot();close();record(app.t,'到达关口补给棚');save();notify(powerState(app.t))});
+    const options=el('details','','book-info');el('summary',atlas?'滨水漫游 · '+(terminals.length+parks.length)+' 个去处':'滨水漫游 · 8 个去处','',options);
+    if(atlas)for(const a of terminals)button(zoneName(app.t,a.i)+' · '+a.name,()=>{
+        game.jump(a);game.facePier();close();save();notify(a.i===1?'承天鼓楼 · 按互动键击鼓传令':a.i===8?'双汊渔排 · 按互动键看潮收网':a.i===6?'折墙泵站 · 按互动键试接电路':'点街坊见闻，查看'+a.name+'的活动');
+    },'',options);
+    for(const a of parks)button(zoneName(app.t,a.i)+' · '+plazaName(app.t,a),()=>visit(a),'',options);
     const cafes=app.t.shops.flatMap((h,i)=>style(h,i)===1?[i]:[]);
     for(const i of cafes.slice(0,1))button('咖啡馆 · '+app.t.shops[i].name+' 门口',()=>toLot(i),'gold');
     
     el('h3','前往建筑');
     buildings();
     el('h3','前往车辆');for(const [i,name] of types.entries())button(name,()=>testDrive(i));
-    button('三辆车归位并前往海滨',()=>{
+    button(app.t.atlas?'三辆车归位并返回出生城':'三辆车归位并前往海滨',()=>{
         if(!edit(t=>{delete t.cars;}))return;
         testDrive();notify('车辆已归位，按 E 上车。可在设置中撤销归位');
     });
@@ -1096,7 +1245,8 @@ function settings(){
     open('存档与设置');
     button('世界书 · 自动识别与转换',library,'gold');
     button('任务与剧情',journal);
-    el('p',key!==baseKey?'独立存档 · '+app.t.lore?.name:'默认小镇 · 世界书转换后另存');
+    el('p',key===tourKey()?'九城试玩 · 独立存档':key!==baseKey?'独立存档 · '+app.t.lore?.name:'默认小镇 · 世界书转换后另存');
+    shareSettings();
     if(bridge&&store.getItem(legacyKey))button('恢复旧版共用小镇副本',()=>{
         if(sceneScope!==scopeId())return notify('聊天已切换，请重新打开小镇');
         if(!confirm('用升级前的共用存档替换本聊天的默认小镇？世界书场景不会被替换。'))return;
@@ -1113,10 +1263,12 @@ function settings(){
     const gfx=choice('画质',['标准 · 最高 60 帧','省电 · 最高 30 帧'],app.low?1:0);
     gfx.onchange=()=>{app.low=!!+gfx.value;game.resize();};
     const hour=choice('时间',['日出','上午','午后','夜晚'],app.t.time<450?0:app.t.time<720?1:app.t.time<1080?2:3);
-    hour.onchange=()=>{app.t.time=[360,540,900,1230][+hour.value];save();};
+    hour.onchange=()=>{app.t.time=[360,540,900,1230][+hour.value];expire(app.t);save();};
     button('撤销上次编辑（'+undo.length+'）',()=>{
         if(!undo.length)return;if(syncing||dirty)return notify('请先完成世界书同步');
-        const prev=JSON.parse(undo.pop());
+        const entry=undo.at(-1);
+        if(entry.before)try{revokeScene(key);}catch{return notify('无法清除分享设置，已取消撤销');}
+        const prev=JSON.parse(entry.before||entry);undo.pop();
         if(prev.townId===app.t.townId)prev.unsent=app.t.unsent;
         app.t=prev;game.build(true);close();save();notify('已回退到编辑前存档');
     }).disabled=!undo.length;
@@ -1127,11 +1279,11 @@ function settings(){
     el('small','存档含镇内对话与居民资料。酒馆世界书请用上方的自动识别。');
     button('重新建镇',()=>{
         if(syncing||dirty)return notify('请先完成世界书同步');
-        if(!confirm('将恢复初始街区和居民。建议先导出世界卡，继续吗？'))return;
-        undo.push(JSON.stringify(app.t));if(undo.length>15)undo.shift();app.t=createTown();badSave=false;loadPulse(true);game.build(true);save();close();notify('已重建小镇');
+        if(!confirm(key===tourKey()?'重置九城试玩的居民与足迹？默认小镇和世界书存档保留。':'将恢复初始街区和居民。建议先导出世界卡，继续吗？'))return;
+        if(replaceTown(key===tourKey()?createTour():createTown())){close();notify('已重建小镇');}
     });
     el('p','点地面走路，自由视角可拖动转向，走近按 E 互动，开车按空格刹车，街区可直达车辆和咖啡馆。左上时间可暂停或加速。');
-    el('small','潮汐镇  1.5.0   /   '+(bridge?'SillyTavern':'浏览器试玩'));
+    el('small','潮汐镇  1.8.8   /   '+(bridge?'SillyTavern':'浏览器试玩'));
 }
 $('#import').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -1140,22 +1292,280 @@ $('#import').onchange=async e=>{
         if(data?.entries||data?.character_book||data?.data?.character_book)return previewFile(f,data);
         if(syncing||dirty)return notify('请先完成世界书同步');
         const t=validate(data);delete t.unsent;delete t.townId;
+        if(key===tourKey()&&(!t.atlas||t.lore))return notify('请先返回默认小镇或对应世界书场景再导入。');
         if(!confirm('用这份存档替换当前场景？'))return;
-        undo.push(JSON.stringify(app.t));if(undo.length>15)undo.shift();app.t=t;badSave=false;loadPulse(true);game.build(true);save();close();notify('已导入小镇');
+        if(replaceTown(t)){close();notify('已导入小镇');}
     }catch{notify('请选择小镇存档或酒馆世界书 JSON（限 12 MB）');}
 };
+function tripReceipt(id){roadPanel(app,game,{el,open,button,close,notify,talk,canChat:!!bridge},id)}
+on('#explore',()=>game.driving?tripReceipt():explore());
+function dateLabel(t,p){
+    const d=p.date;
+    const state=d.met!==undefined?'相聚中':d.arrived?'等候中':'赶路中';
+    return state+' · 余 '+appointment(d,t.time).left+' 分钟';
+}
+function itinerary(i){
+    if(app.t.passenger)return notify('请先停车，和乘客一起下车');
+    const t=app.t,p=t.people[i],n=game.crowd[i],a=activity(t,i);
+    open(p.name+' · 今日行程',explore);
+    el('p',(dist(n,a)<2.8?'已到达 · ':'正在路上 · ')+a.loc+' / '+a.what);
+    const here=game.inside&&companion(t)===i;
+    if(!here)button('去找'+p.name,()=>{game.jump({x:n.x,z:n.z+1.8});close();},'primary');
+    if(p.date){
+        const lot=p.date.lot,place=t.shops[lot].name,met=p.date.met!==undefined;
+        el('p',place+(here?'内':'门前')+' · '+dateLabel(t,p));
+        if(met&&(here||(!game.inside&&dist(t.player,door(lot))<3.5))){
+            if(!here)button('一起进屋',()=>visit(lot),'gold');
+            button('聊聊这次碰面',()=>talk(i,'我们如约在'+place+'碰面了。你今天过得怎么样？'),'primary');
+        }
+        button(met?'道别':'取消约定',()=>{
+            const date=p.date,previous=structuredClone(t.story),wasHidden=unsaved.hidden;
+            delete p.date;record(t,(met?'与'+p.name+'在'+place+'道别':'取消了与'+p.name+'的约定'),p.name,i);
+            if(!save()){
+                p.date=date;t.story=previous;unsaved.hidden=wasHidden;
+                notify('保存失败，约定已保留。请恢复存储后再试。',5200);
+                return;
+            }
+            explore();
+        });
+    }else if(!game.inside&&dist(t.player,n)<16&&!shopping(t,p)&&!t.people.some(q=>q.date)){
+        button('相约碰面',()=>{
+            open('选择碰面地点',()=>itinerary(i));
+            el('small','同行邀请 · 约在门口，镇内 2 小时内到场，碰面后一起停留 90 分钟。游戏暂停时不计时。');
+            for(const q of t.shops.map((h,j)=>({h,j,d:dist(n,door(j))})).filter(q=>q.d>4&&q.d<38).sort((a,b)=>a.d-b.d).slice(0,7)){
+                row(q.h.name,Math.round(q.d)+' 米 · 一起走过去',q.h.color,()=>{
+                    const previous=structuredClone(t.story),wasHidden=unsaved.hidden;
+                    p.date={lot:q.j,start:t.time,arrived:false};
+                    record(t,'与'+p.name+'约在'+q.h.name+'门前碰面',p.name,i);
+                    if(!save()){delete p.date;t.story=previous;unsaved.hidden=wasHidden;notify('保存失败，未发出邀请');return}
+                    close();game.walkTo(door(q.j),()=>notify('到门前后等候对方'));
+                });
+            }
+        });
+    }
+    el('small','常规安排 · 会因临时外出改变');
+    let last='';
+    for(let time=0;time<1440;time+=15){
+        const plan=activity({...t,time,people:t.people.map((q,j)=>j===i?{...q,date:undefined,errand:undefined}:q)},i);
+        if(last===plan.loc+plan.what)continue;
+        last=plan.loc+plan.what;
+        const clock=String(Math.floor(time/60)).padStart(2,'0')+':'+String(time%60).padStart(2,'0');
+        el('p',clock+'　'+plan.loc+' · '+plan.what);
+    }
+    for(const e of (t.story?.events||[]).filter(e=>e.text.startsWith('偶遇 · ')&&(belongs(t,e,i)||e.partner===i)).slice(-3))el('small',e.time+' '+e.text);
+}
+function witnesses(){
+    const t=app.t;
+    if(game.inside)return [...new Set([companion(t),game.host])].filter(i=>i>=0);
+    return game.crowd.map((a,i)=>[i,reachDistance(app.t,a,app.t.player)]).filter(q=>q[1]<16).sort((a,b)=>a[1]-b[1]).slice(0,4).map(q=>q[0]);
+}
+const clues={
+    book:['翻看借阅记录','我沿着书页寻找批注和折痕','这里谁最常来借书？'],
+    garden:['查看苗圃','我检查叶片与花盆上的标记','这批花是替谁养的？'],
+    cafe:['旁听茶话','我坐在茶香里听了一会儿','街坊最近都在聊什么？'],
+    bakery:['辨认香料','我仔细闻了闻刚出炉的香气','这里有什么只在特殊日子做的点心？'],
+    school:['查看课表','我比对今天的课程安排','下堂课我能来旁听吗？'],
+    inn:['询问空房','我在前台询问房间和住客的情况','最近有哪些值得认识的旅人？'],
+    home:['拜访住户','我站在客厅向主人问候','平日里谁常来这里作客？'],
+    clinic:['查阅值班表','我查看了诊室的值班安排','今天是哪位大夫坐诊？'],
+    hall:['听取议题','我留意大家正在商量的事情','这里有什么尚待解决的事？'],
+    tower:['眺望远处','我从高处辨认附近的道路和屋顶','从这儿能看到什么特别的地方？'],
+    cinema:['查看节目单','我查看下一场的安排','今晚的演出是谁筹备的？'],
+    market:['比较摊位','我沿着摊位比较货物','最近什么东西最难找？'],
+    restaurant:['查看菜牌','我翻看今天的菜牌','你会推荐哪道当地菜？'],
+    studio:['辨认作品','我仔细看了看正在制作的作品','这件作品是给谁准备的？'],
+    workshop:['观察工具','我留意工作台上工具的磨损','最近都有人来修什么？']
+};
+function inspect(object,action,question){
+    const t=app.t,place=game.inside?t.shops[t.indoor].name:zoneName(t,cityAt(t.player));
+    const line=action||'我仔细查看了'+object+'，留意上面的使用痕迹';
+    const ask=question||'这里的'+object+'平时是谁在用？';
+    const text='探索 · '+place+' · '+line;
+    if(t.story?.events.at(-1)?.text!==text){const prior=structuredClone(t.story);record(t,text);if(!save()){t.story=prior;return;}}
+    open(object,explore);
+    el('p',line+'。');el('small','记入镇内见闻 · 可带着问题交谈，点击发送才会调用酒馆模型。');
+    const locals=witnesses();
+    for(const i of locals)row('询问'+t.people[i].name,ask,t.people[i].color,()=>talk(i,'在'+place+'，'+line+'。'+ask));
+    if(!locals.length)button('附近无人 · 查看居民名册',directory);
+    button('继续探索',explore,'primary');
+    button('查看任务与剧情',journal);
+}
+function transfer(a){
+    const t=app.t;
+    if(terminalAt(t.player)!==a||game.inside||game.driving)return;
+    if(a.i===3&&t.atlas.shifts?.[3]){
+        close();startRide(app,game,a===eastStation?piers[3]:eastStation,record);return;
+    }
+    if(a.i===2&&t.atlas.shifts?.[2]){open('选择界门出口',explore);shoreInfo(2);return;}
+    if(t.atlas.results?.[a.i])explore();
+    else localEvent(t,{el,button,open,save,record,explore,witnesses,talk,notify,shoreInfo});
+}
+function alignMoon(){
+    if(cityAt(app.t.player)===5&&app.t.atlas&&!game.driving&&!game.inside)
+        localEvent(app.t,{el,button,open,save,record,explore,witnesses,talk,notify,shoreInfo});
+}
+function millPanel(choices){
+    if(app.t.atlas)showMill(app,game,{el,open,button,close,save,talk,notify,canChat:!!bridge?.dialogue},choices);
+}
+function flightPanel(choices){
+    if(app.t.atlas)showFlight(app,game,{el,open,button,close,save,talk,notify,canChat:!!bridge?.dialogue},choices);
+}
+function skyPanel(choices){
+    if(app.t.atlas)showSky(app,game,{el,open,button,close,save,talk,notify,canChat:!!bridge?.dialogue},choices);
+}
+function music(choices){
+    if(app.t.atlas)musicPanel(app,game,{el,open,button,close,save,talk,notify,canChat:!!bridge?.dialogue},choices);
+}
+function relay(choices){
+    if(app.t.atlas&&!game.driving&&!game.inside&&cityAt(app.t.player)===1)
+        relayPanel(app,game,{el,open,button,close,save,talk,notify,explore,inventory,canChat:!!bridge?.dialogue},Array.isArray(choices)?choices:[]);
+}
+function fish(choices){
+    if(app.t.atlas&&!game.driving&&!game.inside&&cityAt(app.t.player)===8)
+        nets(app,game,{el,button,open,close,save,notify,talk,inventory,explore},Array.isArray(choices)?choices:[]);
+}
+function power(choices){
+    if(app.t.atlas&&!game.driving&&!game.inside&&cityAt(app.t.player)===6)
+        switchboard(app,game,{el,button,open,save,notify,explore,close,talk},Array.isArray(choices)?choices:[]);
+}
+function cinema(choices){
+    if(app.t.atlas&&!game.driving&&!game.inside&&cityAt(app.t.player)===0)
+        portPanel(app,game,{el,button,open,save,notify,explore,close,talk},Array.isArray(choices)?choices:[]);
+}
+function shoreInfo(i){
+    if(i===1&&app.t.atlas.relay){el('small',receipt(app.t.atlas.relay));return;}
+    if(i===1&&!app.t.atlas.results?.[1]){el('small','到鼓楼选旗谱，鼓点奏对后可叫附近的驿使领信。');return;}
+    if(i===8){
+        el('small',onRaft(app.t.player)?tideState(app.t):'先去双汊渔排东汊尽头看浮标。');
+        return;
+    }
+    if(i===6){
+        el('small',powerState(app.t)+'。在折墙泵站试接线路。');
+        const j=app.t.people.findIndex((p,j)=>p.homeCity===6&&['关口补给棚','折墙泵站'].includes(activity(app.t,j).loc));
+        if(j>=0){const a=activity(app.t,j);el('small',app.t.people[j].name+(reachDistance(app.t,game.crowd[j],a)<1.8?'正在'+a.loc+a.what:'正前往'+a.loc))}
+        return;
+    }
+    if(i===4)return campusPanel(app,game,{open,el,button,notify,explore,close,save,talk});
+    if(i===5)return moonPanel(app,game,{el,button,close,explore});
+    const t=app.t,a=piers[i];if(!a)return;
+    const result=t.atlas.results?.[i],step=shifts[result],here=terminalAt(t.player),onSite=here===a;
+    const platform=stationAt(pierAt(t.player.x,t.player.z),t.player.x),east=here===eastStation;
+    el('h3',platform?.name||a.name);
+    if(i===3&&platform&&!here&&t.atlas.shifts?.[3])el('small','请走到'+platform.name+'的站台中央乘车。');
+    if(step){
+        const [action,done,hours]=step,worker=t.people.findIndex((p,j)=>p.homeCity===i&&activity(t,j).duty);
+        const assigned=worker>=0?activity(t,worker):null;
+        if(t.atlas.shifts?.[i]===result){
+            el('p',done+'。');
+            if(i===2&&onSite){
+                const exits=t.atlas.visited.filter(j=>j!==2);
+                if(!exits.length)el('small','先去别城留下足迹，再回这里选择出口。');
+                for(const j of exits)button('穿过界门去'+zoneName(t,j),()=>{
+                   const goal=j===0?{x:-11,z:-24}:piers[j]||parks[j-1].entry;
+                   const old={...t.player},story=structuredClone(t.story);
+                   game.jump(goal);record(t,'从缺环中转场穿往'+zoneName(t,j));
+                   if(!save()){game.jump(old);t.story=story;notify('进度未保存，已退回界门');return;}
+                   close();game.facePier();notify('穿过界门，抵达'+zoneName(t,j));
+                },'gold');
+            }
+            if(i===3){
+                el('small','东西两站相距 52 米，列车每 24 秒一班。调度员每四小时换岗，6 点和 14 点去西站，10 点和 18 点去东站。');
+                if(onSite||east)button(east?'乘车去西岸':'乘车去东岸',()=>transfer(here),'gold');
+                if(!east&&!onSite)button('步行去东岸接驳站',()=>{close();game.walkTo(eastStation,()=>{game.facePier();save();explore()})});
+            }
+            if(i===1){
+                el('small','整点回鼓楼领信，半点送往驿廊。偶数点的半点去西廊，奇数点的半点去东廊。');
+                for(const s of [-1,1])button('步行去'+(s<0?'西':'东')+'驿廊',()=>{close();game.walkTo({x:a.dx+11+s*4,z:a.dz-30.5},()=>{save();explore()})});
+            }
+            if(i===7){
+                const foot={x:a.dx-14,z:a.dz-26};
+                if(onSite||dist(t.player,foot)<1.9)button(onSite?'乘风下山':'乘风登台',()=>{
+                   const old={...t.player},story=structuredClone(t.story);
+                   game.jump(onSite?foot:a);record(t,onSite?'乘风回到山脚':'乘风登临凌云台');
+                   if(!save()){game.jump(old);t.story=story;notify('进度未保存，已回到出发点');return;}
+                   game.facePier();close();notify(onSite?'风阵已送你回到山脚':'已抵达凌云台');
+                },'gold');
+                else button('步行到山脚风阵',()=>{close();game.walkTo(foot,()=>{save();explore()})});
+            }
+        }
+        else if(onSite)button(action,()=>{
+            const prior=t.atlas.shifts,story=structuredClone(t.story);
+            t.atlas.shifts={...prior,[i]:result};
+            record(t,'探索 · '+a.name+' · '+done);
+            if(!save()){t.atlas.shifts=prior;t.story=story;notify('保存失败，现场进度已恢复');return;}
+            close();notify(done);game.facePier();
+        },'gold');
+        else el('p','走到'+a.name+'尽头，'+action+'。');
+        el('small','轮值时段 '+hours+' · '+(worker>=0?t.people[worker].name+(reachDistance(t,game.crowd[worker],assigned)<1.8?'正在'+assigned.loc+'值班':'正前往'+assigned.loc):'有空的本地居民会前来帮忙'));
+    }else el('small',i===2?'从环道任一侧绕过水眼，铜钉归零后在尽头补齿。':i===3?'先把接驳车调到高轨，再到西岸放行。':i===1?'沿御道直走，按鼓令辨旗，在楼下盖印。':i===7?'沿悬桥盘上凌云台，听铃后引风入阵。':i===6?'沿钢墙向左折返，备用电源会改变泵站的用途。':'沿木栈桥走到右汊，收网后可在棚下晾鱼。');
+    if((i===2||i===3)&&platform)for(const j of witnesses())if(reachDistance(t,game.crowd[j],t.player)<3.15)button('交谈 · '+t.people[j].name,()=>select('npc',j));
+    if(!onSite&&!(east&&t.atlas.shifts?.[3]))button('步行去'+a.name,()=>{close();game.walkTo(a,()=>{game.facePier();save();explore()})},'primary');
+}
+
+function explore(){
+    if(game.driving)return;
+    const t=app.t,lot=t.indoor,room=game.inside?t.shops[lot]:null;
+    open(room?room.name:'街坊见闻');
+    if(room){
+        const partner=companion(t);
+        if(partner>=0){
+            const p=t.people[partner];
+            row('同行 · '+p.name,dateLabel(t,p)+' · 交谈或道别',p.color,()=>itinerary(partner));
+        }
+        const plan=roomPlan(room,lot,t.lore);
+        const [label,act,ask]=clues[plan.key]||clues.home;
+        el('small',plan.label+' · '+(game.host>=0?t.people[game.host].name+' 在这里':'柜台暂时无人'));
+        button(label,()=>inspect(label,act,ask),'gold');
+        if(game.host>=0)button('与'+t.people[game.host].name+'交谈',()=>talk(game.host),'primary');
+        if(game.host>=0&&t.market.enabled&&serviceOf(t,lot)!==1)button('查看交易',()=>order(game.host));
+        const things=[...new Set(plan.pieces.filter(q=>q.z>=-1.4).map(q=>objects[q.id]).filter(Boolean))];
+        el('p','室内物件');
+        const bar=el('div','','findings');
+        for(const name of things)button('查看'+name,()=>inspect(name),'',bar);
+        button('离开建筑',()=>{close();game.leave()});
+    }else{
+        t.people.forEach((p,i)=>{if(p.date)row('约见 · '+p.name,t.shops[p.date.lot].name+' · '+dateLabel(t,p),p.color,()=>itinerary(i))});
+        if(t.atlas){
+            const i=cityAt(t.player);
+            if(i===1)button('承天鼓楼 · 击鼓传令',relay,'gold');
+            else if(i===8)button('双汊渔排 · 看潮收网',fish,'gold');
+            else if(i===6)button('折墙泵站 · 应急配电',power,'gold');
+            else if(i===0)button('灯塔岸 · 露天电影',cinema,'gold');
+            else button((t.atlas.results?.[i]?'已完成 · ':'当地活动 · ')+cityActions[i][0],()=>localEvent(t,{el,button,open,save,record,explore,witnesses,talk,notify,shoreInfo}),'gold');
+            shoreInfo(i);
+        }
+        const local=witnesses();
+        el('small',zoneName(t,cityAt(t.player))+' · 附近居民');
+        for(const i of local){
+            const a=activity(t,i);
+            row(t.people[i].name,(reachDistance(t,game.crowd[i],a)<2.7?a.what:'正前往')+' · '+a.loc,t.people[i].color,()=>itinerary(i));
+        }
+        if(!local.length)button('查看全镇居民',directory);
+        else el('small','点居民可查看行程，也能约在附近的门口碰面。');
+        el('p','步行可达');
+        const nearby=t.shops.map((h,i)=>({h,i,d:dist(door(i),t.player)})).sort((a,b)=>a.d-b.d).slice(0,4);
+        for(const {h,i,d} of nearby)row(h.name,Math.round(d)+' 米 · '+roomName(h,t.lore)+' · 步行前往',h.color,()=>{close();select('shop',i)});
+        for(const q of t.props.filter(o=>dist(o,t.player)<12).slice(0,6))row(objects[q.kind],'走近查看',q.color,()=>{close();select('prop',t.props.indexOf(q))});
+    }
+    const events=(t.story?.events||[]).filter(e=>/^(探索|偶遇) · /.test(e.text)).slice(-6).reverse();
+    if(events.length)el('p','最近见闻');
+    for(const e of events)el('small',e.time+'　'+e.text);
+    button('任务与剧情',journal);
+}
+
 function interact(){
     if(app.panel)return;
     const a=game.actions();
     if(a?.run)return a.run();
     if(a?.kind==='order')return order(a.index);
-    notify('靠近居民、车辆、长椅或店门互动');
+    explore();
 }
 function hud(crowd,yaw,over){
+    if($('#toast').textContent.startsWith('初到')&&app.t.atlas&&!$('#toast').textContent.startsWith('初到'+zoneName(app.t,cityAt(app.t.player))+' · '))$('#toast').hidden=true;
     chart($('#radar canvas'),crowd,yaw,true);
     const t=app.t,h=Math.floor(t.time/60),p=t.player;
-    $('.brand strong').textContent=app.t.lore?'世界书':'潮汐镇';
-    $('#district').textContent=app.t.lore?('居民 '+app.t.people.length+' · '+app.t.lore.placed+' 地点'):over?quarters[borough(p.x,p.z)][2]+' · 俯视':quarters[borough(p.x,p.z)][2];
+    $('.brand strong').textContent=t.atlas?zoneName(t,cityAt(p)):app.t.lore?'世界书':'潮汐镇';
+    $('#district').textContent=t.atlas?cities[cityAt(p)].genre+' · '+t.atlas.visited.length+'/9':app.t.lore?('居民 '+app.t.people.length+' · '+app.t.lore.placed+' 地点'):over?quarters[borough(p.x,p.z)][2]+' · 俯视':quarters[borough(p.x,p.z)][2];
     const pad=n=>String(n).padStart(2,'0');
     $('#time').textContent=pad(h)+':'+pad(Math.floor(t.time%60));
     const sun=h>=6&&h<18?'sun':'moon';
@@ -1168,12 +1578,22 @@ function hud(crowd,yaw,over){
     const a=game.actions();
     $('#meet').hidden=!a||app.panel;
     if(a)$('#meet').textContent=a.name;
+    $('#explore').hidden=app.panel;
+    $('#explore').textContent=game.driving?(t.passenger?'同行 · '+t.people[t.passenger.id].name:'邀请同车'):game.inside?'探索房间':t.people.some(p=>p.date?.met!==undefined)?'相聚中':'街坊见闻';
     $('#harbor').hidden=app.panel;
-    $('#harbor').textContent=game.inside?'离开 · '+(t.drink||'返回街道'):game.driving?Math.round(Math.abs(game.speed)*3.6)+' km/h · 刹车':'海滨试驾';
+    $('#harbor').textContent=game.inside?'离开 · '+(t.drink||'返回街道'):game.driving?Math.round(Math.abs(game.speed)*3.6)+' km/h · 刹车':t.atlas?'前往首车':'海滨试驾';
     if(game.inside)$('#district').textContent=t.shops[t.indoor].name;
-    if(game.driving)$('#district').textContent=water(p.z)?'跨海大桥':quarters[borough(p.x,p.z)][2]+' · 环岛公路';
+    if(game.driving)$('#district').textContent=water(p.z)?(t.atlas?'山海大桥':'跨海大桥'):t.atlas?'城际公路 · '+t.atlas.visited.length+'/9':zoneName(t,cityAt(p))+' · 环岛公路';
+    if(!game.inside&&t.atlas&&millPlace(p)){
+        const stop=millPads.findIndex(q=>Math.abs(p.z-q.z)<2.85);
+        $('#district').textContent=game.driving&&onMill(p)?(stop>=0?millStops[stop]+' · 停车下车':'听瀑桥 · '+zoneName(t,cityAt(p))):millPlace(p);
+    }
+    if(!game.inside&&!game.driving&&t.atlas&&onLawn(p))$('#district').textContent=lawn;
+    if(!game.inside&&t.atlas&&skyAt(p)>=0)$('#district').textContent=platforms[skyAt(p)];
+    const pier=t.atlas&&stationAt(pierAt(p.x,p.z),p.x);
+    if(!game.inside&&pier)$('#district').textContent=innerWidth<=640?pier.name:zoneName(t,pier.i)+' · '+pier.name;
     const plaza=terrace(p.x,p.z);
-    if(!game.inside&&plaza)$('#district').textContent=landmark(p.x,p.z)?.name||plaza.area+' · 滨水支路';
+    if(!game.inside&&plaza&&!(t.atlas&&onMill(p)))$('#district').textContent=plazaName(t,landmark(p.x,p.z))||zoneName(t,plaza.i)+' · 滨水支路';
     $('#tips').innerHTML=game.driving?'<b>W S</b> 前后　<b>A D</b> 转向　<b>空格</b> 刹车':game.inside?'<b>WASD</b> 走动　<b>E</b> 互动':app.over?'<b>WASD</b> 移动　滚轮缩放　<b>E</b> 互动':'<b>WASD</b> 移动　拖动转向　<b>E</b> 互动';
 }
 on('#harbor',()=>{if(game.inside)game.leave();else if(game.driving)game.stop();else testDrive();});
@@ -1188,18 +1608,20 @@ window.addEventListener('keydown',e=>{if(e.key==='Escape'){if(app.panel)close();
 const scopeId=()=>bridge?.scope?.()||'file';
 let sceneScope=initialScope;
 const pointer=()=> 'tide.active.'+scopeId();
+const tourKey=()=> 'tide.tour.'+scopeId();
 const slot=name=>'tide.scene.'+JSON.stringify([scopeId(),name]);
 let draft=null,loading=0,running=false,selectedBook=null;
 function switchScene(next,t,reset=false){
     if(sceneScope!==scopeId())throw Error('聊天已切换，请重新打开小镇');
     if(syncing||dirty&&config()?.enabled)throw Error('请先同步或暂停世界书回写');
     const checked=validate(t);
-    if(!badSave)store.setItem(key,JSON.stringify(validate(app.t)));
+    if(!badSave)store.setItem(key,serializeTown());
+    if(reset)revokeScene(next);
     store.setItem(next,JSON.stringify(checked));
     store.setItem(pointer(),next===baseKey?'':next);
     key=next;includeTavern=false;sceneScope=scopeId();app.t=checked;badSave=false;near=-1;undo.length=0;
     loadPulse(reset);
-    game.build(true);initMemory();close();notify('已进入 '+(checked.lore?.name||'默认小镇'));
+    game.build(true);if(reset)game.faceCity();initMemory();if(bridge?.chatName&&store.getItem(consentKey(sceneScope,key)))save();close();notify('已进入 '+(checked.lore?.name||(checked.atlas?'九城试玩':'默认小镇'))+(checked.atlas?' · '+zoneName(checked,cityAt(checked.player)):''));
 }
 function resume(k){
     try{if(k===key){close();return;}const t=store.getItem(k);if(!t)throw Error();switchScene(k,JSON.parse(t));}
@@ -1228,8 +1650,22 @@ function detail(title,lines){
     };
     block.addEventListener('toggle',show);
 }
+function createTour(){
+    const t=createTown();settle(t,7);t.props=[];
+    t.people.forEach((p,i)=>{tourRole(p,i);p.look=themeLook(cities[i%9].theme,p.job,p.dna?.sex||0,i)});
+    return t;
+}
 async function library(){
     const d=open('世界书转换');
+    if(key!==tourKey()){
+        const tour=tourKey(),prior=store.getItem(tour);
+        button(prior?'继续九城试玩':'九城试玩 · 从云岫山出发',()=>{
+            if(tour!==tourKey())return notify('聊天已切换，请重新打开');
+            if(store.getItem(tour)){try{if(JSON.parse(store.getItem(tour)).atlas)return resume(tour)}catch{return notify('试玩存档损坏，请先备份')}if(!confirm('试玩槽里没有九城数据，重建试玩场景？'))return;}
+            const t=createTour();
+            try{switchScene(tour,t,true)}catch(e){notify(e.message)}
+        },'gold');
+    }
     if(bridge?.memory)button('世界书回写与恢复',memoryPanel,'gold');
     if(key!==baseKey){
         if(app.t.lore){
@@ -1286,6 +1722,11 @@ async function preview(){
     for(const [n,t] of [[s.people,'居民'],[s.sites,'地点'],[s.edges,'出没关联'],[s.details,'人物详情'],[s.tasks,'任务索引'],[s.events,'事件']]){
         const v=el('div','','',card);el('b',String(n),'',v);el('small',t,'',v);
     }
+    const suggested=g.origin.id>=0?g.origin.id:0;
+    const pick=choice('出生城市 · 可改选',cities.map(c=>c.name+' · '+c.genre),g.home??suggested);
+    el('small',g.origin.id<0?'题材线索不足，暂选潮汐港。':('推荐 '+cities[suggested].name+' · '+g.origin.words.join('、')+(g.origin.uncertain?' · 建议核对'+(g.origin.second?'，也可能是'+g.origin.second:''):'')));
+    const view=el('p',cities[+pick.value].view+'。首车在城北，沿桥可前往邻城。');
+    pick.onchange=()=>{g.home=+pick.value;view.textContent=cities[g.home].view+'。首车在城北，沿桥可前往邻城。';};
     const output=available?materialize(g):null;
     if(output&&g.people.length){
         const fill=choice('未写明物品的居民',['保留空背包','补一件日常物品'],g.fillBags===false?0:1);
@@ -1334,10 +1775,11 @@ async function preview(){
             journal();notify('剧情资料已更新');
         },'gold');
     }
-    el('p',output?'场景可放入 '+Math.min(60,s.people)+' 位居民、'+(output.lore.placed-output.lore.pins.length)+' 栋建筑、'+output.lore.pins.length+' 处地标。未指定的外观和位置按模板安排。':'没有识别到可创建的居民或地点。');
+    el('p',output?'场景可放入 '+Math.min(60,s.people)+' 位居民、'+(output.lore.placed-output.lore.pins.length)+' 栋建筑、'+output.lore.pins.length+' 处地标。未指定的外观和位置按模板安排。':(g.active?'未识别到居民或地点，可以按选定城市生成向导场景。':'没有可用的启用条目。'));
+    if(g.places.filter(p=>!p.out).length>18)el('small','出生城可放 18 栋建筑，其他建筑分布在其余城市。');
     if(!s.people&&s.sites)el('small','没有居民档案，场景中会保留一位系统向导。');
     if(output&&(s.people>60||output.lore.placed<s.sites))el('p','超出本版容量的条目只在预览里展示。');
-    if(available)button('生成并进入场景',()=>{
+    if(available||g.active)button(available?'生成并进入场景':'仅按题材生成 · 带向导',()=>{
         if(running)return;
         if(cur.scope!==scopeId())return notify('聊天已切换，请重新识别');
         const k=slot(g.name);
@@ -1387,11 +1829,15 @@ async function preview(){
         }
     }
 }
-window.tideSave=()=>{save();return syncError?false:flush();};
+window.tideSave=()=>{
+    game?.leaveWalk();
+    return !save()||syncError?false:flush();
+};
 window.addEventListener('pagehide',save);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 try{
     const active=store.getItem(pointer());
+    if(active===tourKey()&&store.getItem(active))key=active;
     if(active?.startsWith('tide.scene.')&&store.getItem(active)){
         const [scope,name]=JSON.parse(active.slice('tide.scene.'.length));
         if(scope===scopeId()&&active===slot(name))key=active;

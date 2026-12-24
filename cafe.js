@@ -1,3 +1,5 @@
+import {companion} from './appointment.js';
+import {items} from './design.js';
 import * as T from './three.js';
 import {roomPlan,walkable} from './rooms.js';
 import {furnish} from './design.js';
@@ -100,6 +102,7 @@ export function coffeeRoom(){
    }
  }
  const guest={x:0,z:3.58};let seated=false,angle=Math.PI,step=0,staff,index=-1;
+ let friend,friendId=-1;
  let blend=0,sequence=null,stand,sittingAt;
  const parcel=new T.Group(),delivery=new Batch(parcel);
  scene.add(parcel);parcel.visible=false;
@@ -113,6 +116,7 @@ export function coffeeRoom(){
    map.needsUpdate=true;
  }
  function deliver(id,sell){
+   if(index<0)return;
    const kind=goods[id][2];seated=false;
    sequence={t:0,sell,start:{...guest}};
    delivery.clear();furnish(delivery,kind===17?21:kind,'#d78048');delivery.end();
@@ -126,8 +130,25 @@ export function coffeeRoom(){
     if(walkable(plan,nx,guest.z))guest.x=nx;
     if(walkable(plan,guest.x,nz))guest.z=nz;
    }
-   if(!staff){staff=citizen(app.t.people[index],index);scene.add(staff.root)}
+   if(index>=0&&!staff){staff=citizen(app.t.people[index],index);scene.add(staff.root)}
 
+   const id=companion(app.t);
+   if(friendId!==id){friend?.dispose();friend=null;friendId=id}
+   if(id>=0&&id!==index){
+      if(!friend){
+         friend=citizen(app.t.people[id],id);
+         friend.pos={x:.76,z:3.05};scene.add(friend.root);
+      }
+      const q=friend.pos;
+      const goalZ=clamp(guest.z-.45,.35,plan.front-.65);
+      const targetX=guest.x>.15?-.78:.78;
+      const dx=targetX-q.x,dz=goalZ-q.z,d=Math.hypot(dx,dz);
+      const move=Math.min(1,dt*1.85/Math.max(.001,d));
+      if(d>.08&&walkable(plan,q.x+dx*move,q.z+dz*move)){
+         q.x+=dx*move;q.z+=dz*move;
+      }
+      friend.pose(q.x,q.z,d>.12?Math.atan2(dx,dz):Math.atan2(guest.x-q.x,guest.z-q.z),d>.12?time*6:0,time);
+   }
    blend=clamp(blend+(seated?1:-1)*dt*2.8,0,1);
    const smooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v)};
    let u=0;
@@ -139,7 +160,7 @@ export function coffeeRoom(){
    const roam=sequence?0:smooth((guest.z-.76)/2.5);
    const phase=time*.74+index,offset=Math.sin(phase)*.76*roam;
    const face=Math.atan2(guest.x+.22-offset,guest.z+2.68);
-   staff.pose(-.22+offset,-2.68,sequence?0:face*(1-roam)+.69*Math.cos(phase)*roam,roam>.1&&Math.abs(Math.cos(phase))>.18?time*5:0,time);
+   staff?.pose(-.22+offset,-2.68,sequence?0:face*(1-roam)+.69*Math.cos(phase)*roam,roam>.1&&Math.abs(Math.cos(phase))>.18?time*5:0,time);
    if(hero){
       if(hero.root.parent!==scene)scene.add(hero.root);
       const weight=smooth(blend),from=seated?stand:guest;
@@ -168,10 +189,12 @@ export function coffeeRoom(){
    if(seated)return {name:'起身',run(){Object.assign(guest,stand);seated=false}};
    const chair=plan.seats.filter(s=>dist(s,guest)<1.36).sort((a,b)=>dist(a,guest)-dist(b,guest))[0];
    if(chair)return {name:'坐下',run(){stand={...guest};sittingAt=chair;Object.assign(guest,chair);seated=true;angle=Math.PI}};
-   if(guest.z<.74&&Math.abs(guest.x)<1.42)return {name:'交易 / 交谈',kind:'order',index};
+   if(index>=0&&guest.z<.74&&Math.abs(guest.x)<1.42)return {name:'交易 / 交谈',kind:'order',index};
+   const piece=plan.pieces.filter(q=>q.z>=-1.4&&dist(q,guest)<1.8).sort((a,b)=>dist(a,guest)-dist(b,guest)||b.y-a.y)[0];
+   if(piece)return {name:'查看 · '+items[piece.id],object:items[piece.id],kind:'inspect'};
    return {name:'离开建筑',kind:'leave'};
  }
- function refresh(){staff?.dispose();staff=null}
+ function refresh(){staff?.dispose();staff=null;friend?.dispose();friend=null;friendId=-1}
  function release(){refresh();sequence=null;parcel.visible=false}
  return {enter,render,action,scene,release,refresh,deliver,get index(){return index}};
 }

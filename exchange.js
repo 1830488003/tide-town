@@ -58,7 +58,7 @@ export function exchange(t,p,id,qty,mode,save){
             if(wearable(id))use(t,p,id);
         }
         const verb={receive:'收到',give:'赠送',buy:'购入',sell:'售出'}[mode];
-        record(t,verb+' '+item(t,id)[0]+' × '+qty+(cost?' · 共 '+cost+' 枚':''),p.name);
+        record(t,verb+' '+item(t,id)[0]+' × '+qty+(cost?' · 共 '+cost+' 枚':''),p.name,index);
         signal(t,verb,mode==='give'||mode==='receive'?index:id);
         if(!save())throw Error('保存失败');
         return '';

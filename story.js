@@ -1,5 +1,17 @@
+import {millPlace,millSign,millPads} from './mill.js';
+import {lawn,onLawn,lawnSign} from './flight.js';
+import {skyState,skyAt,skyStreet,platforms} from './sky.js';
+import {scoreSummary,wayName} from './chimes.js';
+import {receipt,publicWorks} from './relay.js';
+import {tideState} from './tide.js';
+import {powerState} from './power.js';
+import {validKeepsakes} from './keepsakes.js';
+import {portState} from './port.js';
+import {fieldState} from './campus.js';
+import {moonState} from './moon.js';
+import {pierAt,stationAt} from './piers.js';
 import {roomName} from './rooms.js';
-import {parks,landmark} from './plazas.js';
+import {parks,landmark,plazaName} from './plazas.js';
 // Save-local continuity. Only confirmed entries can reach the cast.
 import {stock,goods,consumable,wearable} from './market.js';
 const clean=(s,n)=>typeof s==='string'?s.replace(/[\x00-\x1f<>]/g,' ').trim().slice(0,n):'';
@@ -14,7 +26,7 @@ export const residentEvent=event=>event==='交谈'||event==='赠送'||event==='�
 export const placeEvent=event=>event==='进入'||event==='坐下';
 export function targets(t,event){
     if(residentEvent(event))return t.people.map(p=>p.name);
-    if(placeEvent(event))return t.shops.map(h=>h.name).concat(event==='坐下'?parks.map(a=>a.name):[]);
+    if(placeEvent(event))return t.shops.map(h=>h.name).concat(event==='坐下'?parks.map(a=>plazaName(t,a)):[]);
     return goods.map(g=>g[0]);
 }
 function validTrigger(t,r){
@@ -28,7 +40,26 @@ function suggested(t,rule){
     if(index<0||index!==names.lastIndexOf(rule.target))return;
     return {event:rule.event,index,finish:false};
 }
+const recorders=new WeakMap();
+export function setRecorder(t,fn){recorders.set(t,fn);}
 export function unbindPerson(t,i){
+    if(t.passenger?.id===i)throw Error('请先和乘客一起下车');
+    if(t.passenger?.id>i)t.passenger.id--;
+    const d=t.atlas?.relay;
+    if(t.atlas?.disembarked)t.atlas.disembarked=t.atlas.disembarked.filter(r=>r.id!==i).map(r=>r.id>i?{...r,id:r.id-1}:r);
+    if(d?.id===i){
+        if(d.phase===2)d.id=-1; // The signed order belongs to the post.
+        else delete t.atlas.relay;
+    }
+    else if(d?.id>i)d.id--;
+    if(t.story?.keepsakes)t.story.keepsakes=t.story.keepsakes.filter(r=>r.id!==i).map(r=>r.id>i?{...r,id:r.id-1}:r);
+    for(const e of t.story?.events||[]){
+        if(e.seen)e.seen=e.seen.filter(j=>j!==i).map(j=>j>i?j-1:j);
+        for(const k of ['actor','partner']){
+            if(e[k]===i)e[k]=-1;
+            else if(e[k]>i)e[k]--;
+        }
+    }
     for(const c of t.story?.cards||[]){
         const r=c.trigger;
         if(!r||!residentEvent(r.event))continue;
@@ -57,8 +88,11 @@ export function checkStory(t){
     if(t.lore?.background!==undefined&&!list(t.lore.background,24,v=>valid(v,220)))throw Error('背景资料过长');
     if(t.story===undefined)return;
     const s=t.story,ids=new Set();
-    if(!s||!Number.isSafeInteger(s.next)||s.next<1||s.next>1e9||
-       !list(s.events,80,e=>e&&valid(e.time,5)&&valid(e.who,16)&&valid(e.text,530))||
+    const person=n=>Number.isInteger(n)&&n>=0&&n<t.people.length;
+    const ref=n=>n===undefined||n===-1||person(n);
+    if(!s||!validKeepsakes(s.keepsakes,t.people.length)||!Number.isSafeInteger(s.next)||s.next<1||s.next>1e9||
+       !list(s.events,80,e=>e&&valid(e.time,5)&&valid(e.who,16)&&valid(e.text,530)&&ref(e.actor)&&ref(e.partner)&&
+           (e.place===undefined||valid(e.place,100))&&(e.seen===undefined||list(e.seen,60,person)))||
        !list(s.ignored,32,v=>valid(v,48))||
        !list(s.cards,60,c=>{
           if(!c||!Number.isInteger(c.id)||c.id<=0||c.id>=s.next||ids.has(c.id))return false;
@@ -67,17 +101,39 @@ export function checkStory(t){
             valid(c.text,400)&&c.text.trim()&&valid(c.note,300)&&list(c.who,6,n=>valid(n,16));
        })||s.cards.filter(c=>c.state==='进行中').length>10||s.cards.filter(c=>c.state==='候选').length>12)
        throw Error('剧情手册格式有误');
+    // Bind legacy name-only events once, before a roster edit can reuse a name.
+    for(const e of s.events){
+        if(!e.who||e.actor!==undefined)continue;
+        const ids=t.people.flatMap((p,i)=>p.name===e.who?[i]:[]);
+        e.actor=ids.length===1?ids[0]:-1;
+        if(!e.text.startsWith('偶遇 · ')||e.actor<0)continue;
+        const line=e.text.slice('偶遇 · '.length);
+        const peers=t.people.flatMap((p,i)=>{
+            if(i===e.actor||p.name===e.who)return [];
+            const pair=(a,b)=>line.startsWith(a+'与'+b+'在')||line.startsWith(a+'在')&&
+                ['驻足，','抬手，','稍作停顿，'].some(s=>line.includes(s+b));
+            return pair(p.name,e.who)||pair(e.who,p.name)?[i]:[];
+        });
+        e.partner=peers.length===1?peers[0]:-1;
+    }
 }
-export function record(t,text,who=''){
+export function record(t,text,who='',actor,partner){
     const s=book(t),min=Math.floor(t.time);
-    s.events.push({time:[Math.floor(min/60),min%60].map(v=>String(v).padStart(2,'0')).join(':'),who,text:clean(text,530)});
+    const e={time:[Math.floor(min/60),min%60].map(v=>String(v).padStart(2,'0')).join(':'),who,text:clean(text,530)};
+    if(who){
+        const ids=t.people.flatMap((p,i)=>p.name===who?[i]:[]);
+        e.actor=actor??(ids.length===1?ids[0]:-1);
+        if(partner!==undefined)e.partner=partner;
+    }
+    recorders.get(t)?.(t,e);
+    s.events.push(e);
     if(s.events.length>80)s.events.shift();
 }
 function excerpt(text,n){
     return text.length<=n?text:text.slice(0,n-61)+'…'+text.slice(-60);
 }
 export function conversation(t,p,u,v){
-    record(t,'玩家说「'+excerpt(u,150)+'」 对方回应「'+excerpt(v,350)+'」',p.name);
+    record(t,'玩家说「'+excerpt(u,150)+'」 对方回应「'+excerpt(v,350)+'」',p.name,t.people.indexOf(p));
     return signal(t,'交谈',t.people.indexOf(p));
 }
 function digest(c){
@@ -109,9 +165,9 @@ export function snapshot(t,direction='',focus=0){
     const hints=[...(l?.tasks||[]).map(x=>['任务',x.name,x.who,x.condition]),...(l?.events||[]).map(x=>['事件',x.name,x.at])]
       .sort((a,b)=>rank(b[2])+rank(b[1])-rank(a[2])-rank(a[1])).slice(0,6);
     return {
-        世界:l?.name||'潮汐镇',背景:background,世界书可选线索并非事实:hints,
+        听瀑桥:t.atlas?.mill?millPads.map(p=>millSign(t.atlas,p)):undefined,纸翼草坪:t.atlas?.glider?lawnSign(t.atlas):undefined,摘星廊:t.atlas?.sky?skyState(t.atlas):undefined,双城传谱:t.atlas?scoreSummary(t.atlas):undefined,两廊现状:t.atlas?.ordersDone?publicWorks(t.atlas):undefined,承天驿信:t.atlas?.relay?receipt(t.atlas.relay):undefined,双汊渔排:t.atlas?.results?.[8]?tideState(t):undefined,余烬关供电:t.atlas?.results?.[6]?powerState(t):undefined,灯塔岸:t.atlas?.film?portState(t):undefined,白榆操场:t.atlas?.results?.[4]?fieldState(t):undefined,月相台:t.atlas?.results?.[5]?moonState(t):undefined,世界:l?.name||'潮汐镇',背景:background,世界书可选线索并非事实:hints,
         地点:t.shops.map(h=>h.name).filter(n=>!/^街区住宅 \d+$/.test(n)).sort((a,b)=>rank(b)-rank(a)).slice(0,25).concat(l?.pins.map(p=>p.name)||[]),
-        滨水休憩点:l?undefined:parks.map(a=>a.name),室内布局:t.shops[t.indoor]?roomName(t.shops[t.indoor],t.lore):undefined,当前地点:t.shops[t.indoor]?.name||landmark(t.player.x,t.player.z)?.name||(l?undefined:'街区'),镇内分钟:Math.floor(t.time),玩家:t.avatar?.name||'玩家',
+        滨水休憩点:l?undefined:parks.map(a=>plazaName(t,a)),室内布局:t.shops[t.indoor]?roomName(t.shops[t.indoor],t.lore):undefined,当前地点:t.shops[t.indoor]?.name||(t.atlas&&millPlace(t.player))||(t.atlas&&onLawn(t.player)&&lawn)||(t.atlas&&skyStreet(t.player)&&(platforms[skyAt(t.player)]||'摘星廊桥下'))||(t.atlas&&wayName(t.player))||(t.atlas&&stationAt(pierAt(t.player.x,t.player.z),t.player.x)?.name)||plazaName(t,landmark(t.player.x,t.player.z))||(l?undefined:'街区'),镇内分钟:Math.floor(t.time),玩家:t.avatar?.name||'玩家',
         随身:stock(t,t.player).slice(0,8),可用人物:t.people.map(p=>p.name),相关人物:cast,
         避免重复标题:[...s.ignored.slice(-12),...s.cards.map(c=>c.title)],
         已收束:s.cards.filter(c=>states.indexOf(c.state)>1).slice(-6).map(digest),

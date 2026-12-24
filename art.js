@@ -1,6 +1,22 @@
+import {millBank} from './mill-art.js';
+import {flyingGreen} from './flight-art.js';
+import {skyArcade} from './sky-art.js';
+import {musicWay} from './chime-art.js';
+import {reedBank} from './reed-art.js';
+import {fort} from './fort.js';
+import {cloister} from './campus-art.js';
+import {arcade,moonLamp} from './moon-art.js';
+import {transferDeck} from './transfer.js';
+import {royalRoad,roadside} from './highlands.js';
+import {rails,piers,elevation} from './piers.js';
+import {pierArt} from './pier-art.js';
+import {skylineBlock,crossing} from './city-art.js';
+import {landmarkBlock} from './massing.js';
+import {grove} from './grove.js';
+import {roadsideObjects} from './avenue.js';
 import {plazas} from './plazas.js';
 import {waterfront} from './waterfront.js';
-import {front,quarters,blueprints} from './quarters.js';
+import {front,quarters,blueprints,borough} from './quarters.js';
 import {structure} from './structures.js';
 import {sizes,skyline,paintWall,district,furnish} from './design.js';
 import {districtType,dress} from './facades.js';
@@ -9,6 +25,7 @@ import {colors,plots,bridges,deck} from './world.js';
 const shape={
     box:new T.BoxGeometry(), round:new T.CylinderGeometry(.5,.5,1,12), leaf:new T.IcosahedronGeometry(.57,0),
     ball:new T.SphereGeometry(.5,10,7),roof:new T.ConeGeometry(.5,1,10), trunk:new T.CylinderGeometry(.4,.5,1,8),
+    dart:new T.ConeGeometry(.707,1,4).rotateY(Math.PI/4).rotateX(-Math.PI/2),
     shade:new T.CylinderGeometry(.5,.5,1,14)
 };
 const matte=new T.MeshLambertMaterial();
@@ -72,6 +89,33 @@ export function prop(b,k,c,x=0,z=0){
         p('round',x,.36,z,.15,.72,.15,slate);p('round',x,.715,z,1.2,.07,1.2,c);
     }
 }
+// Cache local bounds for each component, including rotated and user-placed assets.
+const paperBounds=new Map();
+function partsForFlight(kind){
+ if(paperBounds.has(kind))return paperBounds.get(kind);
+ const bounds=[],obj=new T.Object3D();
+ prop({part(type,x,y,z,w,h,d,c,rx=0,ry=0,rz=0){
+   if(type==='shade')return;
+   const geometry=shape[type];if(!geometry.boundingBox)geometry.computeBoundingBox();
+   obj.position.set(x,y,z);obj.scale.set(w,h,d);obj.rotation.set(rx,ry,rz,'YXZ');obj.updateMatrix();
+   const box=geometry.boundingBox.clone().applyMatrix4(obj.matrix);
+   bounds.push({box,round:!rx&&!rz&&w===d&&['round','roof','ball','trunk'].includes(type)});
+ }},kind,'#ffffff');
+ paperBounds.set(kind,bounds);return bounds;
+}
+export function intersectsPaper(q,p,wing,r){
+ const x=p.x-q.x,z=p.z-q.z;
+ if(Math.abs(x)>7||Math.abs(z)>7)return false;
+ const width=wing ? .59 : .41,depth=wing ? .44 : .53;
+ const h=.085+Math.abs(Math.sin(r.roll))*width+Math.abs(Math.sin(r.pitch))*depth;
+ const dx=width+Math.abs(Math.sin(r.yaw))*depth+.035,dz=depth+Math.abs(Math.sin(r.yaw))*width+.13;
+ for(const {box:{min,max},round} of partsForFlight(q.kind)){
+    // Reserve room to pick up the plane at rest, including beneath a bench seat.
+    if((r.z<13.96&&p.y+h<min.y)||p.y-h>max.y||x+dx<min.x||x-dx>max.x||z+dz<min.z||z-dz>max.z)continue;
+    if(!round||Math.hypot(Math.max(0,Math.abs(x-(min.x+max.x)/2)-dx),Math.max(0,Math.abs(z-(min.z+max.z)/2)-dz))<=(max.x-min.x)/2)return true;
+ }
+ return false;
+}
 // A curved, split palm frond. One shared mesh for the entire district.
 function leafMesh(){
  const pos=[],index=[];
@@ -97,6 +141,13 @@ export function block(b,t,labels,i,center=plots[i],size=sizes[i]){
  const p=b.part.bind(b),[x,z]=center,h=t.shops[i],k=style(h,i),n=h.floors,rot=front(i)<0?Math.PI:0;
  const [W,D]=size,theme=district(h,i,t.lore?.name),c=colors[h.color],base=paintWall(theme),trim=c,H=n*3.04;
  b.at(x,0,z,rot);b.frame.depth=D/10.2;
+ if(t.atlas&&skylineBlock(b,h,i,W,H,(y,d,w,col,s)=>{
+   const dir=front(i)*s;
+   if(labels)sign(labels,h.name,x,y,z+dir*d*b.frame.depth,w,.67,col,dir>0?0:Math.PI);
+ })){b.frame=null;return;}
+ if((h.model==null||blueprints[h.model].f===0||i%3!==1)&&landmarkBlock(b,h,t.lore,i,W,H,base,c,(d,y,w,col)=>{
+   if(labels)sign(labels,h.name,x,y,z+front(i)*d*b.frame.depth,w,.68,col,d<0?rot+Math.PI:rot);
+ })){b.frame=null;return;}
  const box=(...args)=>p('box',...args),light=(...args)=>p('light',...args);
  const glass=(a,y,d,w,height,side=1)=>{
     box(a,y,d,w+.135,height+.145,.095,dark);
@@ -193,35 +244,88 @@ export function scenery(b,t,labels){
  b.clear();const p=b.part.bind(b);
  for(const m of [...labels.children]){labels.remove(m);m.material.map.dispose();m.material.dispose();m.geometry.dispose();}
  plots.forEach((v,i)=>block(b,t,labels,i));
+ if(t.atlas){flyingGreen(b,t);skyArcade(b,t);arcade(b,t,plots,sizes);cloister(b,t,plots,sizes);}
  for(const [zone,[dx,dz]] of quarters.entries()){
  b.origin=[dx,dz];
- for(let x of [-43,-36,-29,-22,-15,-8,8,15,22,29,36,43]){
-   palm(b,x,-23.25,x);if(x%2===0)palm(b,x,3.24,x+4);
-   for(let z of [16.8,23.2])if(x%2)palm(b,x,z,x+z);
- }
- for(let x of [-5,5])for(let z of [-14,-6,6,14,26,34])palm(b,x,z,2*z+x);
- for(let z of [0,20,-19.35])for(let x of [-40,-26,-12,12,26,40]){
-   for(let s of [-1,1]){
-    const edge=z+s*(z<0?3.03:2.55);
-    p('box',x,.031,edge,9.74,.117,.17,'#bdb5a8');
-    if(z<0&&s===1)continue;
-    p('round',x+3.1,2.05,edge,.084,4.1,.084,dark);
-    p('box',x+3.1,4.08,edge-.5*s,.1,.11,1.08,dark);
-    p('light',x+3.1,4.05,edge-.93*s,.32,.115,.54,'#ffde94');
+ if(t.atlas&&zone===4)millBank(b);
+ if(t.atlas&&zone===8)reedBank(b);
+ if(t.atlas&&zone===6)fort(b);
+ if(t.atlas)musicWay(b,zone);
+ if(t.atlas)crossing(b,zone,(...args)=>sign(labels,...args));
+ for(const {x,z,type,seed,side} of roadsideObjects(t,zone)){
+   if(t.atlas&&zone===4&&Math.abs(x+5.85)<3.8&&z>1.3&&z<19)continue;
+   if(t.atlas&&zone===5&&(z<-20||type===7))moonLamp(b,x,z);
+   else if(t.atlas&&zone===3&&z<-20){
+     p('box',x,1.88,z,.29,3.76,.34,'#1b475d');
+     p('light',x,2.24,z+.19,.13,2.85,.06,'#5fe9f3');
+     p('box',x,4.14,z+.64,.35,.26,1.68,'#def4ee',-.52);
+     p('light',x,4.48,z+1.32,.56,.14,.72,'#90fdf8');
+   }else if(t.atlas&&z<-20&&(zone===1||zone===7)){
+     roadside(b,zone,x,z,seed);
+   }else if(t.atlas&&zone===6&&z<-20&&type!==7){
+     p('box',x,1.3,z,.43,2.6,.47,'#454e54');
+     for(let k=0;k<4;k++)p('box',x,.4+k*.46,z,.48,.21,.53,'#edae39',0,0,.24);
+     p('box',x,2.58,z,1.44,.45,.57,'#793929');
+     for(let j=-1;j<=1;j++)p('light',x+j*.4,2.58,z+.29,.23,.21,.08,j?'#fb9647':'#ffc662');
+   }else if(t.atlas&&zone===8&&z<-20&&type!==7){
+     p('round',x,1.8,z,.18,3.6,.18,wood);
+     p('round',x,3.12,z,.1,2.78,.1,wood,0,0,Math.PI/2);
+     for(let k=-3;k<=3;k++){
+       const u=x+k*.34;
+       p('round',u,2.54,z,.03,1.16,.03,wood);
+       p('leaf',u,2.04+.18*Math.cos(k*2),z,.25,.74,.19,k%2?'#579699':'#f09a61');
+     }
+   }else if(t.atlas&&type===7&&zone){
+     const shade=['','#a82625','#975728','#1d475c','#823a2c','#513775','#4b4d43','#145c4d','#835632'][zone];
+     const h=[0,3.8,2.6,4.6,3.8,3.1,2.6,2.2,2.3][zone];
+     p('round',x,h/2,z,.135,h,.135,shade);
+     if(zone===1||zone===4){p('box',x,h+.01,z,.84,.12,.84,shade);p('ball',x,h-.5,z,.59,.78,.59,zone===1?'#e8331c':'#fff0c8')}
+     else if(zone===3||zone===2){for(let j=0;j<4;j++)p('round',x,h-.29*j,z,.37,.14,.37,zone===3?'#5be9ff':'#e9ad55')}
+     else if(zone===7||zone===5){p('leaf',x,h+.42,z,.58,1.1,.58,zone===7?'#8dedcd':'#bb87f2')}
+     else{p('box',x,h,z,.56,.47,.56,zone===8?'#efcb8c':'#ea8a42');p('roof',x,h+.36,z,.83,.33,.83,shade)}
+   }
+   else if(type===6)palm(b,x,z,seed);
+   else if(type<6)grove(b,x,z,seed,type);
+   else if(zone===1||zone===2||zone===5||zone===7)prop(b,1,zone===1?'#943928':'#ad7647',x,z);
+   else{
+     const h=3.6+seed%4*.28;
+     p('round',x,h/2,z,.11,h,.11,dark);
+     p('box',x,h,z-.48*side,.11,.1,1.1,dark);
+     p('light',x,h-.09,z-.92*side,.31,.12,.54,'#ffde94');
    }
  }
  // Continuous waterfront. Both banks have railings only between bridge mouths.
  for(const z of [-26.2,42.6]){
     for(let j=0;j<bridges.length;j++){
        const a=bridges[j],b=bridges[j+1]??48;
-       const start=a+deck(a),end=b-deck(b),count=Math.ceil((end-start)/2);
-       for(let k=0;k<=count;k++)p('box',start+k*(end-start)/count,.48,z,.09,.98,.09,steel);
+       for(const [start,end] of rails(t.atlas&&zone,z,a+deck(a),b-deck(b))){
+       const count=Math.ceil((end-start)/2);
+       for(let k=0;k<=count;k++)p('box',start+k*(end-start)/count,.48,z,.09,.98,.09,t.atlas?['#445565','#a13321','#a16131','#329bba','#783521','#553077','#584337','#436655','#935438'][zone]:steel);
        for(const y of [.37,.91])p('box',(start+end)/2,y,z,end-start,.054,.068,linen);
+       }
     }
  }
- waterfront(b,plazas[zone],()=>prop(b,0,'#b5784d'));
+ if(t.atlas&&piers[zone]){
+    if(zone===2||zone===3)transferDeck(b,piers[zone]);else if(zone===1||zone===7)royalRoad(b,piers[zone]);else pierArt(b,piers[zone]);
+ }
+ waterfront(b,plazas[zone],()=>prop(b,0,'#b5784d'),t.atlas);
  if(zone!==0)continue;
  for(let i=0;i<5;i++){
+    if(t.atlas&&(i===1||i===2)){
+       b.at(i===1?-26:8,0,i===1?-42:-49);
+       p('trunk',0,-.23,0,6.1,1.28,2.45,'#1c4055');
+       p('box',0,.52,0,4.34,.42,1.81,linen);
+       p('round',0,4,0,.105,7.9,.105,dark);
+       for(const d of [-1,1]){
+          const w=d===1?2.59:1.85;
+          for(let j=0;j<16;j++){
+             const a=w*(1-j/16);
+             p('box',d*(a/2+.14),1.17+j*(d===1?.40:.32),0,a,.43,.18,j===1?'#ea6b42':linen);
+          }
+       }
+       p('box',.53,7.69,0,.99,.49,.11,'#d45537');
+       continue;
+    }
     b.at([-40,-26,11,26,40][i],0,-35-i%3*5,i*.33);p('trunk',0,-.32,0,5,.9,1.86,linen);p('box',0,.23,0,2,.67,1.46,steel);
     p('round',0,2.7,0,.059,5.6,.059,linen);p('roof',.68,3,0,2.77,4.36,.16,i===1?'#e98856':linen,0,0,.25);
  }
@@ -235,13 +339,21 @@ export function scenery(b,t,labels){
  for(const pin of t.lore?.pins||[]){
     // Road-center coordinates in old books remain the logical meeting points.
     let {x,z}=pin;
+    const [ox,oz]=t.atlas?quarters[borough(x,z)]:[0,0];x-=ox;z-=oz;
     if(Math.abs(x)<4)x=5.45;
     for(const lane of [-33,-19,19,33])if(Math.abs(x-lane)<2.5)x=lane+(x<lane?-2.65:2.65);
     if(Math.abs(z+19.35)<3)z=-22.89;
     else if(Math.abs(z)<2.45)z=3.12;
     else if(Math.abs(z-20)<2.45)z=16.95;
-    p('box',x,1.08,z,.08,2.16,.08,slate);sign(labels,pin.name,x,2.27,z,3.8,.72,'#13776d');
+    x+=ox;z+=oz;
+    const y=elevation(t,x,z);
+    p('box',x,1.08+y,z,.08,2.16,.08,slate);sign(labels,pin.name,x,2.27+y,z,3.8,.72,'#13776d');
  }
- for(const a of t.props)prop(b,a.kind,colors[a.color],a.x,a.z);
+ for(const a of t.props){
+    const y=elevation(t,a.x,a.z);
+    if(y)b.at(0,y,0);
+    prop(b,a.kind,colors[a.color],a.x,a.z);
+    b.frame=null;
+ }
  b.end();
 }

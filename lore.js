@@ -1,11 +1,13 @@
+import {classify} from './origins.js';
+import {cities,settle} from './atlas.js';
 import {extractItems} from './possessions.js';
 import {distribute} from './exchange.js';
 import {identityHint,themeHint,themeLook,races,balance,themes} from './catalog.js';
 import {cuts,looks as outfits} from './appearance.js';
 // Read-only lore index. Never evaluate book content, triggers or AI output.
-import {generatedLot,front} from './quarters.js';
+import {quarters,blueprints,front} from './quarters.js';
 import {sizes} from './design.js';
-import {createTown,plots,validate} from './world.js';
+import {createTown,plots,validate,safePoint} from './world.js';
 const trim=(v,n=60)=>typeof v==='string'?v.replace(/[\x00-\x1f<>]/g,' ').trim().slice(0,n):'';
 const clean=s=>s.trim().replace(/[（(][^()（）]*[）)]$/,'').trim();
 const good=s=>!!s&&s.length<=16&&!/[[\]{}|<>:：#\n]/.test(s);
@@ -127,6 +129,11 @@ export function analyze(name,data){
         if(!n&&f('world')&&f('manner|what_he_wants'))n=f('name');
         if(!n&&(/人物档案|角色详情|顾客 |人物详情|^NPC/i.test(title)||f('occupation|personality|职业|性格|gender|species|race|种族|性别')))n=f('name|名称');
         if(!n&&f('signature_item|inventory|随身物品|背包|equipment|weapon')&&!f('item_name|物品名|物品名称|持有者|owner'))n=clean(f('name').replace(/["']/g,''));
+        if(!n&&!roster){
+            const candidate=title.match(/^(?:【(?:人物|角色|人物设定|人物档案)】|(?:人物|角色|学生档案|人物档案|男主角|女主角|男配角|女配角)\d*\s*[-：: ]+)\s*\[?(?:[^：:]{1,12}[:：]|“[^”]+”)?([\p{L}·]{2,12})(?:$|[\] （(\-])/u)?.[1]
+             ||title.match(/^([\p{L}·]{2,12})\s+人物介绍$/u)?.[1];
+            if(candidate&&!/规则|机制|描述|总表|简介|列表|背景|关系|设定|模板|事件|档案|详情|角色|主要人物|更新|示例|模拟|系统|设想|信息|指南|说明|等级|剧情/.test(candidate))n=candidate;
+        }
         if(n&&good(n)){
             const p=person(n,id);p.detail=id;
             if(/^(?:空|无|暂无|没有|none|\[\])(?:[。.]|$)/i.test(f('背包|随身物品|inventory|持有物品')))p.emptyBag=true;
@@ -169,7 +176,7 @@ export function analyze(name,data){
     const background=list.filter(e=>/世界观|背景|历史|地理|社会|风俗|设定|时代|世界简介|world.?building|setting|lore/i.test(e.title)
         &&!controls.test(e.title)&&!/<script|<style|\{\{|<map_data>/i.test(e.body)).slice(0,24).map(e=>trim(e.title+' · '+e.body,220));
     const items=extractItems(list.filter(e=>!controls.test(e.title)),people);
-    return {items,background,name:trim(name,145),total:all.length,active:list.length,off:all.filter(e=>e.off).length,
+    return {origin:classify(name,list),items,background,name:trim(name,145),total:all.length,active:list.length,off:all.filter(e=>e.off).length,
         people:[...people.values()],places:[...places.values()],links,tasks,events,rooms,skipped,pending,roster};
 }
 
@@ -266,21 +273,25 @@ function chunks(rows){const out=[];for(let i=0;i<rows.length;i+=20)out.push(rows
 
 // House fronts and non-building meeting points are separate. No worldbook examples become coordinates.
 export function materialize(g){
-    if(!g.people.length&&!g.places.length)throw Error('没有人物或地点可生成，请先核对条目');
+    if(!g.people.length&&!g.places.length&&!g.active)throw Error('没有人物或地点可生成，请先核对条目');
     const t=createTown(),landmarks=[],slots=new Map(),lots=new Map();
+    const home=g.home??(g.origin?.id>=0?g.origin.id:0);
+    if(!cities[home]||!Number.isInteger(home))throw Error('出生城无效');
+    settle(t,home);
+    const [dx,dz]=quarters[home];
     const anchors=[[-16,0],[0,20],[-24,20],[-12,-20],[14,-20],[30,-20],[34,20],[0,-9],[-42,20],[0,32],[-20,0],[21,0]];
     const lotsInUse=g.places.filter(p=>!p.out).slice(0,plots.length);
     t.shops=t.shops.map((h,i)=>{
-        const a=lotsInUse[i];
-        if(!a)return generatedLot(i,g.name);
+        const a=lotsInUse[(i-home*18+plots.length)%plots.length];
+        if(!a)return h;
         lots.set(a.name,i);const [x,z]=plots[i];
         slots.set(a.name,{name:a.name,x,z:z+front(i)*(sizes[i][1]/2+1.55),lot:i});
-        return {name:a.name,model:generatedLot(i,g.name,a.name,a.kind).model,color:a.color<0?h.color:a.color,kind:a.kind<0?5:a.kind,floors:a.floors||h.floors};
+        return {name:a.name,theme:h.theme,model:cities[Math.floor(i/18)].family*10+(a.kind<0?blueprints[h.model].v:a.kind),color:a.color<0?h.color:a.color,kind:a.kind<0?5:a.kind,floors:a.floors||h.floors};
     });
     for(const a of g.places){
         if(lots.has(a.name)||landmarks.length>=anchors.length)continue;
         const [x,z]=anchors[landmarks.length];
-        const pin={name:a.name,x,z};landmarks.push(pin);slots.set(a.name,pin);
+        const pin={name:a.name,...safePoint(x+dx,z+dz)};landmarks.push(pin);slots.set(a.name,pin);
     }
     t.people=g.people.slice(0,60).map((p,i)=>({
         dna:{...identityHint(p.job),...p.dna},...(p.look!==undefined?{look:p.look}:{}),name:p.name,job:p.job||'居民',trait:p.trait||p.mood||'',line:'你好，我是'+p.name+'。',
@@ -290,9 +301,9 @@ export function materialize(g){
     }));
     if(!t.people.length)t.people.push({name:'向导',job:'系统向导',trait:'',line:'欢迎来到这里。',color:1,ink:9,hair:0,bond:0,log:[],sites:[]});
     balance(t.people);
-    const bookTheme=themeHint(g.name);
+    const bookTheme=cities[home].theme;
     t.people.forEach((p,i)=>{
-        const src=g.people[i];
+        p.homeCity=home;const src=g.people[i];
         if(!src)return;
         const theme=src.theme||themeHint(p.job)||bookTheme;
         if(theme&&p.look==null)p.look=themeLook(theme,p.job,p.dna.sex,i);
@@ -307,3 +318,4 @@ export function materialize(g){
     distribute(t,g.items||[]);
     return validate(t);
 }
+

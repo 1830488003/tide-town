@@ -1,6 +1,8 @@
+import {schoolYard} from './campus-art.js';
+import {courtStone} from './moon-art.js';
 import {bridges,deck} from './world.js';
 // Split rails wherever a connector opens into an existing bridge.
-export function waterfront(b,a,bench){
+export function waterfront(b,a,bench,atlas=false){
  const p=b.part.bind(b),box=(...v)=>p('box',...v),tube=(...v)=>p('round',...v);
  const ink='#27384a',ivory='#ffe6bf',brass='#c6893b',red='#a32d25',wood='#784437';
  const rail=(x,z,u,v)=>{
@@ -46,6 +48,8 @@ export function waterfront(b,a,bench){
    }
  };
  tube(0,.12,0,3.85,.24,3.85,ink);tube(0,.28,0,3.52,.12,3.52,ivory);
+ if(atlas&&i===4)return schoolYard(b,a);
+ if(atlas&&i===5)return courtStone(b,a);
  if(i===1||i===7){
     p('trunk',0,2.44,0,.75,4.4,.75,wood);
     for(let j=0;j<10;j++){
@@ -92,6 +96,27 @@ export function waterfront(b,a,bench){
     }
     if(i===5)for(const s of [-1,1])cone(0,3.92+s*.68,0,1.29,1.42,1.29,'#b891fa',s>0?0:Math.PI);
     else p('ball',0,3.92,0,1.58,1.58,1.58,i===3?'#47e6f2':ink);
+ }else if(atlas&&i===6){
+    for(const s of [-1,1]){
+      for(const d of [-1,1])box(s*1.04,3,d, .27,5.6,.27,ink);
+      for(let j=0;j<2;j++)box(0,1.52+j*2.35,1.05,.17,3.21,.19,brass,0,0,s*.71);
+      box(0,5.74,s*1.18,3.29,1.15,.22,wood);
+      box(s*1.51,5.74,0,.19,1.15,2.46,wood);
+    }
+    box(0,5.1,0,3.6,.31,2.91,ink);box(0,6.34,0,3.48,.21,2.94,ink);
+    for(let j=-2;j<=2;j++)glow(j*.53,5.8,1.34,.4,.29,.12,'#ffc44c');
+    tube(0,7.36,0,.12,2.18,.12,ink);box(.64,8.06,0,1.31,.68,.09,red);
+ }else if(atlas&&i===8){
+    p('trunk',0,.79,0,3.65,1.06,2.08,wood,Math.PI);
+    tube(0,4.23,0,.18,6.76,.18,wood);
+    for(const s of [-1,1]){
+      tube(s*.9,2.3,0,.11,1.98,.11,wood,0,0,Math.PI/2);
+      for(let j=0;j<13;j++){
+        const w=(13-j)*.135;
+        box(s*(.13+w/2),2.52+j*.31,.26*Math.sin(j*.24),w,.33,.13,j%4?ivory:s===1?red:brass);
+      }
+    }
+    box(.48,7.36,0,.95,.46,.08,red);
  }else if(i===6){
     p('trunk',0,2.74,0,2.7,5.13,2.7,ivory);
     cone(0,6.12,0,3.25,2.39,3.25,red);

@@ -46,12 +46,13 @@ export function streetLife(scene){
    for(let i=zone*18;i<zone*18+18;i++){
      const [kind,tint,side,num,other]=plan[i];
      const [x,z]=plots[i],[w,d]=sizes[i],f=front(i),c=colors[tint];
-     for(const s of [1,-1]){
+     const rhythm=(i*47+num*13+kind*17)%11;
+     for(const s of (rhythm<3?[]:rhythm<9?[1]:[1,-1])){
         const id=s>0?kind:other;
-        const offset=Math.max(2.42,w*.41);
-        b.at(x-dx+s*side*offset,0,z-dz+f*(d/2+1.23),f<0?Math.PI:0);
+        const offset=Math.max(2.18,w*(.29+num*.051));
+        b.at(x-dx+s*side*offset,0,z-dz+f*(d/2+.89+num*.13),f<0?Math.PI:0);
         furnish(b,decorStart+id,s>0?c:colors[(tint+5)%12]);
-        if(s<0&&Math.floor(id/6)!==0&&Math.floor(id/6)!==2){
+        if(s<0&&num===3&&Math.floor(id/6)!==0&&Math.floor(id/6)!==2){
           b.part('box',0,4.15,-.67,.08,.08,1.75,'#283747');
           b.part('box',0,3.64,.15,.12,.94,.72,c);
           for(let j=0;j<=num;j++)b.part('box',0,3.91-j*.15,.15,.16,.052,.41,'#fff3d7');

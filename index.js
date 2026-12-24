@@ -1,4 +1,5 @@
 // Keep the launcher independent of optional host and dialogue modules.
+import {installScenePrompt} from './host-note.js';
 let generating = false;
 function getCtx(){
     try { return window.SillyTavern?.getContext?.(); }
@@ -51,6 +52,8 @@ const sceneURL = new URL('./town.html', import.meta.url);
 function install() {
     if (document.getElementById('tide-launch')) return;
     const store = storage();
+    let notes=installScenePrompt(current,storage,()=>generating);
+    const enableNotes=()=>notes||(notes=installScenePrompt(current,storage,()=>generating));
     // Keep phone preferences separate from the old desktop pixel coordinates.
     const mobile = matchMedia('(pointer: coarse), (max-width: 1000px)');
     const storageKey = () => mobile.matches ? 'tide.launch.mobile.v2' : 'tide.launch';
@@ -141,7 +144,7 @@ function install() {
     menu.onclick=openTown;
     const settings=document.createElement('div');
     settings.id='tide-settings';
-    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区 <small>v1.5.0</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
+    settings.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>潮汐镇 · 3D 社区 <small>v1.8.8</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><button class="menu_button" type="button">进入潮汐镇</button><button type="button" class="menu_button" id="tide-reset">重置浮钮位置</button><label class="checkbox_label"><input type="checkbox">显示可拖动浮钮</label></div></div>';
     settings.querySelector('button').onclick=openTown;
     const toggle=settings.querySelector('input');
     toggle.checked=!launch.hidden;
@@ -168,7 +171,7 @@ function install() {
     }
     const ctx=getCtx();
     if(ctx?.eventSource?.on && ctx.eventTypes?.APP_READY){
-        ctx.eventSource.on(ctx.eventTypes.APP_READY,()=>{attach();schedule();});
+        ctx.eventSource.on(ctx.eventTypes.APP_READY,()=>{enableNotes();attach();schedule();});
     }
     // Direct play link for browser testing. A normal tavern tab stays untouched.
     function handleLink(){
@@ -181,10 +184,23 @@ function install() {
         const f=document.createElement('iframe');
         f.title='潮汐镇'; f.id='tide-frame'; f.src=sceneURL.href;
         const active=document.activeElement;
-        async function close(){try{await f.contentWindow?.tideSave?.();}finally{f.remove(); if(location.hash==='#tide-town')history.replaceState(history.state,'',location.pathname+location.search); active?.focus?.();}}
+        let closing=false;
+        async function close(){
+            if(closing)return;
+            closing=true;
+            let saved;
+            try{saved=await f.contentWindow?.tideSave?.();}
+            catch{saved=false;}
+            closing=false;
+            if(saved===false&&!confirm('小镇保存或世界书同步未完成。仍要退出吗？取消可留在小镇重试或导出备份。'))return;
+            f.remove();
+            if(location.hash==='#tide-town')history.replaceState(history.state,'',location.pathname+location.search);
+            active?.focus?.();
+        }
         // Direct same-origin bridge, scoped to this frame only.
         const memory=async()=> (await import('./book-bridge.js')).bookBridge(current);
-        f.tideBridge={store:storage(),close,books,loadBook,memory:{
+        f.tideBridge={store:storage(),close,books,loadBook,
+        chatName(){const {c,ch}=current();return !c?.groupId&&c?.getCurrentChatId?.()&&enableNotes()?ch?.name:'';},memory:{
             read:async(...args)=>(await memory()).read(...args),
             bind:async(...args)=>(await memory()).bind(...args),
             sync:async(...args)=>(await memory()).sync(...args),

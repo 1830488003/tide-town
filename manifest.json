@@ -6,6 +6,6 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Codex & DeepSeek",
-    "version": "1.5.0",
-    "description": "漫游九个街区、162 栋建筑，用世界书和 444 款模型定制自己的社区。"
+    "version": "1.8.8",
+    "description": "按世界书匹配出生城，驾车漫游九城。居民记得共同经历，可在酒馆单人聊天接续剧情。"
 }

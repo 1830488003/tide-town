@@ -1,8 +1,10 @@
+import {garage} from './atlas.js';
 import {sizes} from './design.js';
 import * as T from './three.js';
 import {Batch} from './art.js';
 import {solid} from './plazas.js';
-import {cell} from './quarters.js';
+import {roadsideObjects} from './avenue.js';
+import {cell,borough} from './quarters.js';
 import {blocked,free,plots,clamp,dist,wrap,land,near} from './world.js';
 export const types=['海风跑车','海盐旅行车','日落小巴'];
 const starts=[[-29,-20.71,-Math.PI/2],[2.46,7,0],[26,21.5,Math.PI/2]];
@@ -68,23 +70,24 @@ function vehicle(batch,i){
 export function fleet(scene,app){
  const doors=[];
  const meshes=types.map((_,i)=>{const root=new T.Group();scene.add(root);doors.push(vehicle(new Batch(root),i));return root});
- let current=-1,speed=0,turn=0,obstacles=[];
+ let current=-1,speed=0,turn=0;
  function sync(p=app.t.player){meshes.forEach((root,i)=>{
     const c=app.t.cars[i];root.position.set(near(c.x,p.x),0,near(c.z,p.z));root.rotation.y=c.r;
     root.visible=i===current||dist(c,p)<44;
  });}
  function build(){
-  current=-1;speed=turn=0;app.t.cars??=starts.map(([x,z,r])=>({x,z,r}));sync();obstacles=[];
-  for(let z of [0,20,-19.35])for(let x of [-40,-26,-12,12,26,40])for(let s of [-1,1])if(z>=0||s===-1)obstacles.push({x:x+3.1,z:z+s*(z<0?3.03:2.55)});
-  for(let x of [-5,5])for(let z of [-14,-6,6,14,26,34])obstacles.push({x,z});
-  for(let x of [-43,-36,-29,-22,-15,-8,8,15,22,29,36,43]){obstacles.push({x,z:-23.25});if(x%2===0)obstacles.push({x,z:3.24});else for(let z of [16.8,23.2])obstacles.push({x,z});}
+  current=-1;speed=turn=0;app.t.cars??=app.t.atlas?garage(app.t.atlas.home):starts.map(([x,z,r])=>({x,z,r}));sync();
  }
- function allowed(c){
+ function streetHit(x,z,r){
+   const a=cell(x),b=cell(z);
+   return roadsideObjects(app.t,borough(x,z)).some(o=>(o.x-a)**2+(o.z-b)**2<r*r);
+ }
+ function allowed(c,ignore=current){
   for(const m of [-1.17,0,1.17]){
     const x=wrap(c.x+m*Math.sin(c.r)),z=wrap(c.z+m*Math.cos(c.r)),q={x,z};
     if(!land(x,z,1.04)||solid(x,z,1.04)||blocked(x,z,1.13,1.26))return false;
-    if(obstacles.some(o=>Math.hypot(cell(o.x-x),cell(o.z-z))<.995)||app.t.props.some(o=>dist(o,q)<1.18))return false;
-    if(app.t.cars.some((o,j)=>j!==current&&[-1.1,0,1.1].some(a=>Math.hypot(wrap(x-o.x-a*Math.sin(o.r)),wrap(z-o.z-a*Math.cos(o.r)))<1.91)))return false;
+    if(streetHit(x,z,.995)||app.t.props.some(o=>dist(o,q)<1.18))return false;
+    if(app.t.cars.some((o,j)=>j!==ignore&&[-1.1,0,1.1].some(a=>Math.hypot(wrap(x-o.x-a*Math.sin(o.r)),wrap(z-o.z-a*Math.cos(o.r)))<1.91)))return false;
   }
   return true;
  }
@@ -109,17 +112,17 @@ export function fleet(scene,app){
      if(free(x,z)&&walk(x,z)&&!app.t.props.some(p=>dist(p,{x,z})<.47))return {x,z};
    }
  }
- function leave(){
+ function leave(exit){
    if(current<0)return true;
    if(Math.abs(speed)>1.05)return false;
-   const q=spot(current);if(!q)return false;
+   const q=exit||spot(current);if(!q)return false;
    Object.assign(app.t.player,q);current=-1;speed=0;return true;
  }
  function walk(x,z){
-    return !obstacles.some(o=>Math.hypot(cell(x-o.x),cell(z-o.z))<.33)&&!app.t.cars.some(c=>{
+    return !streetHit(x,z,.38)&&!app.t.cars.some(c=>{
         const a=wrap(x-c.x),b=wrap(z-c.z);
         return Math.abs(a*Math.cos(c.r)-b*Math.sin(c.r))<1.04&&Math.abs(a*Math.sin(c.r)+b*Math.cos(c.r))<2.14;
     });
  }
- return {build,step,leave,sync,walk,spot,detach(){current=-1;speed=turn=0;},hinge(i,s,t){doors[i][s>0?1:0].rotation.y=s*t*1.03;},enter(i){current=i;turn=speed=0;const {x,z,r}=app.t.cars[i];Object.assign(app.t.player,{x,z});return r;},get index(){return current},get speed(){return speed},brake(){speed=turn=0}};
+ return {allowed,build,step,leave,sync,walk,spot,detach(){current=-1;speed=turn=0;},hinge(i,s,t){doors[i][s>0?1:0].rotation.y=s*t*1.03;},enter(i){current=i;turn=speed=0;const {x,z,r}=app.t.cars[i];Object.assign(app.t.player,{x,z});return r;},get index(){return current},get speed(){return speed},brake(){speed=turn=0}};
 }

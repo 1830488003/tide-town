@@ -1,3 +1,6 @@
+import {skyPose} from './sky-path.js';
+import {afloat} from './banks.js';
+import {elevation} from './piers.js';
 import * as T from './three.js';
 import {citizen} from './citizen.js';
 import {near} from './world.js';
@@ -19,15 +22,18 @@ export function residentsView(parent){
    visible.length=0;
    for(const a of models.values())a.root.visible=false;
    for(let i=0;i<crowd.length;i++){
-     const n=crowd[i],x=near(n.x,player.x),z=near(n.z,player.z);
+     if(app.t.passenger?.id===i)continue;
+     const rider=app.sky?.id===i?skyPose(app.sky.u,app.sky.side,true):app.sail?.id===i?afloat(app.sail.u,elapsed):null;
+     const n=crowd[i],x=rider?rider.x:near(n.x,player.x),z=rider?rider.z-(app.sky?0:.58):near(n.z,player.z);
      const d=Math.hypot(x-player.x,z-player.z);
      if(d>(low?19:31))continue;
      // Test a padded sphere around the complete figure in camera space.
-     point.set(x,1,z).applyMatrix4(camera.matrixWorldInverse);
+     const level=rider?rider.y+(app.sky?0:.15):elevation(app.t,n.x,n.z);
+     point.set(x,1+level,z).applyMatrix4(camera.matrixWorldInverse);
      const depth=-point.z;
      if(depth< -1.35||Math.abs(point.x)>depth*tx+marginX||Math.abs(point.y)>depth*ty+marginY)continue;
      const actor=models.get(i);
-     visible.push({i,x,z,d,actor,priority:i===app.talking?-1:d-(actor?.selected ? .55 : 0)});
+     visible.push({i,x,z,d,level,actor,priority:rider||i===app.talking?-1:d-(actor?.selected ? .55 : 0)});
    }
    visible.sort((a,b)=>a.priority-b.priority);
    if(visible.length>limit)visible.length=limit;
@@ -45,8 +51,11 @@ export function residentsView(parent){
      }
      if(!a)continue;
      a.root.visible=true;a.lastSeen=elapsed;
-     a.pose(x,z,n.ang,n.walking?n.walk:0,elapsed,false,false,app.talking===i);
-     shade.part('shade',x,.02,z,.76,.012,.52,'#121826');
+     if(app.sky?.id===i){const {u,side}=app.sky,r=skyPose(u,side,true);a.pose(x,z,u===.5?Math.PI:r.angle,r.walking&&u!==.5?u*91:0,elapsed,false,false);}
+     else if(app.flight?.id===i)a.pose(x,z,Math.PI,0,elapsed,false,false);
+     else if(app.sail?.id===i)a.pose(x,z,0,0,elapsed,true);else a.pose(x,z,n.ang,n.walking?n.walk:0,elapsed,false,false,app.talking===i);
+     a.root.position.y+=v.level;
+     if(app.sky?.id!==i&&app.sail?.id!==i)shade.part('shade',x,.03+v.level,z,.76,.012,.52,'#121826');
    }
    // A small warm cache makes camera pans cheap, but driving cannot accumulate a town's worth of meshes.
    const idle=[];

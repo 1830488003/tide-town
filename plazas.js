@@ -19,6 +19,7 @@ export const plazas=plans.map((a,i)=>{
     seat:{x:x+dx,z:z+dz+4.6},entry:{x:x+dx,z:z+dz+3.42},monument:{x:x+dx,z:z+dz-4.85}};
 });
 export const parks=plazas.slice(1);
+export function plazaName(t,a){return t.atlas&&a?.i===4?'白榆操场':t.atlas&&a?.i===2?'星砂水庭':t.atlas&&a?.i===1?'上林苑':t.atlas&&a?.i===7?'听松涧':t.atlas&&a?.i===6?'巡防哨场':t.atlas&&a?.i===8?'归帆埠头':a?.name;}
 export function terrace(x,z,margin=0){
  const a=plazas[borough(x,z)];
  if(!a)return;

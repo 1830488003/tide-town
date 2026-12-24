@@ -9,14 +9,25 @@ export const goods=[
  ...choices.pin.slice(1).map((s,i)=>[s,16+i*5,21,'pin',i+1]),
  ...looks.map((s,i)=>[s,38+i%8*3,21,'look',i])
 ];
-export const consumable=id=>[1,3,7,8,9].includes(id);
+// Keep previous item indices stable.
+export const silverFish=goods.length;
+goods.push(['芦湾银鱼',7,34]);
+export const ration=goods.length;
+goods.push(['驿仓米包',0,26]);
+export const consumable=id=>id===ration||id===silverFish||[1,3,7,8,9].includes(id);
 export const wearable=id=>goods[id]?.[3];
 export const services=['按建筑用途','仅交谈','书籍文具','饮品','花艺','烘焙','影音','服装配饰','旅行用品','餐食','杂货','通用商品'];
 const staples=[[0,12],[1,8,9],[2,13],[3,9],[4,11],[5,10],[6,10],[7,3,13]];
 const integer=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 export function item(t,id){return goods[id]||t.relics?.[id-10000];}
 export function stock(t,o){
- return Object.entries(o.bag||{}).filter(([,n])=>n).slice(0,32).map(([id,n])=>[item(t,id)[0],n]);
+ const held=Object.entries(o.bag||{}).filter(([,n])=>n);
+ // Keep the catch visible even in shorter resident summaries.
+ const rice=held.findIndex(([id])=>+id===ration);
+ if(rice>0)held.unshift(...held.splice(rice,1));
+ const fish=held.findIndex(([id])=>+id===silverFish);
+ if(fish>0)held.unshift(...held.splice(fish,1));
+ return held.slice(0,32).map(([id,n])=>[item(t,id)[0],n]);
 }
 function validInventory(o,t){
  return o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>String(+k)===k&&integer(+k,11500)&&!!item(t,+k)&&integer(o[k],999));
@@ -134,7 +145,7 @@ export function use(t,o,id){
  return true;
 }
 // Only successful player replies count. No timers, requests or executable model output.
-export function commerceTurn(t,focus,crowd){
+export function commerceTurn(t,focus,crowd,onDuty=-1){
  const m=t.market;
  if(!m.enabled)return [];
  if(!m.gap||++m.turn<m.gap)return [];
@@ -151,7 +162,7 @@ export function commerceTurn(t,focus,crowd){
  const shops=t.shops.map((h,j)=>shopList(t,j));
  for(let i=0;i<t.people.length;i++){
    const p=t.people[i],pos=crowd[i];
-   if(p.errand?.item!=null||!pos||(i!==focus&&(i+m.round)%4))continue;
+   if(t.passenger?.id===i||p.roadStop||i===onDuty||p.date||p.errand?.item!=null||!pos||(i!==focus&&(i+m.round)%4))continue;
    const wish=(p.status||'')+' '+(p.log.at(-2)||'');
    const hint=/面包|饿|餐厅/.test(wish)?3:/咖啡|拿铁/.test(wish)?1:/看书|读书/.test(wish)?0:null;
    const type=/衣服|换装|外套|裙子/.test(wish)?1:/配饰|首饰|发卡/.test(wish)?2:(Math.floor(i/4)+m.round)%3;
